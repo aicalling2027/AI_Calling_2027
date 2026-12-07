@@ -27,12 +27,14 @@ export const VOICE_PLANS: Record<VoiceTier, VoicePlan> = {
   premium: {
     label: "Premium",
     rate: 7,
-    blurb: "Your own cloned voices, for the calls that carry the brand.",
+    blurb:
+      "Voices that speak your calling language as a native, and the ones your workspace owns.",
   },
   standard: {
     label: "Standard",
     rate: 5,
-    blurb: "Every voice in the public library, at the lower rate.",
+    blurb:
+      "The provider's other voices: offered in every language, native in one outside your calls.",
   },
 };
 
@@ -43,9 +45,10 @@ export const VOICE_TIER_ORDER: readonly VoiceTier[] = ["premium", "standard"];
  * The band a library row is sold at.
  *
  * Read from the payload, never from a local list: the backend prices a voice
- * from the provider's own `is_pro` flag, so a clone that becomes Premium is
- * Premium here without a second decision. A payload without a band is billed at
- * the lower rate rather than the higher one.
+ * from what the provider states about it - this workspace owns it, or it is a
+ * native of one of the calling languages - so a voice imported here is Premium
+ * the moment it exists. A payload without a band is billed at the lower rate
+ * rather than the higher one.
  */
 export const tierOfSample = (voice: { tier?: VoiceTier }): VoiceTier =>
   voice.tier === "premium" ? "premium" : "standard";

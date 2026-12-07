@@ -14,15 +14,15 @@
  *
  * `/api/voices` is the only source: the library is read from the speech
  * provider when the page opens, so a voice published there appears without a
- * redeploy. Nothing is bundled, because a bundled mirror would go stale and
- * could name a voice the provider no longer offers. Cloned voices live in this
- * browser under "My voices".
+ * redeploy and one imported here appears the moment the import returns.
+ * Nothing is bundled, because a bundled mirror would go stale and could name a
+ * voice the provider no longer offers. The voices this workspace owns - its own
+ * imported clones - are collected under "My voices".
  */
 
 import * as React from "react";
 import {
   Check,
-  Copy,
   Globe,
   Info,
   Loader2,
@@ -31,10 +31,9 @@ import {
   Play,
   Plus,
   RotateCcw,
-  Trash2,
 } from "lucide-react";
 
-import { VoiceCloneDialog } from "@/components/dashboard/voice-clone-dialog";
+import { VoiceImportDialog } from "@/components/dashboard/voice-import-dialog";
 import { CategoryDropdown } from "@/components/dashboard/ui/category-dropdown";
 import { Rating } from "@/components/ui/rating";
 import {
@@ -43,7 +42,6 @@ import {
   SearchField,
 } from "@/components/dashboard/ui/kit";
 import type { SaveOutcome } from "@/components/dashboard/workspace-store";
-import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import type { VoiceSample } from "@/content/voices";
 import {
@@ -60,21 +58,13 @@ import {
   type VoiceTier,
 } from "@/content/voice-catalogue";
 import type { Voice } from "@/content/workspace";
-import { readClones, writeClones, type ClonedVoice } from "@/lib/cloned-voices";
 import { cn } from "@/lib/utils";
 
 /** The operator's own ratings of each sample, per browser. */
 const RATINGS_KEY = "aotms.voice-library-ratings";
 
-/** One avatar tint per row, cycling in catalogue order. */
-const AVATAR_TINTS = [
-  "bg-cobalt-tint text-cobalt-deep",
-  "bg-tangerine-tint text-tangerine-ink",
-  "bg-mist-deep text-ink",
-];
-
 type GenderFilter = "all" | RowGender;
-type SourceTab = "all" | "clones";
+type SourceTab = "all" | "mine";
 
 /** What a voice is, as opposed to what the filter is asking for. */
 type RowGender = "female" | "male" | "unspecified";
@@ -92,19 +82,6 @@ type VoiceRow = {
   useCase: string;
   featured: boolean;
 };
-
-const cloneDate = (value: string) => {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime())
-    ? "just now"
-    : date.toLocaleDateString("en-GB", {
-        day: "numeric",
-        month: "short",
-        year: "numeric",
-      });
-};
-
-const takeLength = (value: number) => `${(value / 1000).toFixed(1)}s`;
 
 /** What a row prints: the name the provider gives the voice. */
 const labelOf = (row: VoiceRow): string => row.voice.name;
@@ -142,7 +119,7 @@ export function VoicePicker({
   onSelect,
 }: {
   employeeName: string;
-  /** Language the clone dialog opens on, and the strip opens filtered by. */
+  /** Language the import dialog opens on, and the strip opens filtered by. */
   defaultLanguage: string;
   selectedId: string;
   /** Saves the choice and reports whether the server kept it. */
@@ -163,9 +140,11 @@ export function VoicePicker({
     text: string;
   } | null>(null);
   const [live, setLive] = React.useState<VoiceSample[] | null>(null);
+  // The listing is trimmed to a readable length, so the voice already chosen
+  // when this screen opened is named in the request and always comes back.
+  const openedWith = React.useRef(selectedId);
   const [failed, setFailed] = React.useState(false);
-  const [clones, setClones] = React.useState<ClonedVoice[]>([]);
-  const [cloning, setCloning] = React.useState(false);
+  const [importing, setImporting] = React.useState(false);
   const [ratings, setRatings] = React.useState<Record<string, number>>({});
   const [loadingId, setLoadingId] = React.useState<string | null>(null);
   const [playingId, setPlayingId] = React.useState<string | null>(null);
@@ -177,7 +156,10 @@ export function VoicePicker({
     let cancelled = false;
     void (async () => {
       try {
-        const response = await fetch("/api/voices");
+        const include = openedWith.current
+          ? `?include=${encodeURIComponent(openedWith.current)}`
+          : "";
+        const response = await fetch(`/api/voices${include}`);
         if (!response.ok) throw new Error(`voices ${response.status}`);
         const payload: { items: VoiceSample[] | null } = await response.json();
         if (!Array.isArray(payload.items)) throw new Error("empty library");
@@ -191,13 +173,8 @@ export function VoicePicker({
     };
   }, []);
 
-  // Clones and ratings are read after the first paint: storage does not exist
-  // on the server, and reading it during render would break hydration.
-  React.useEffect(() => {
-    const timer = window.setTimeout(() => setClones(readClones()), 0);
-    return () => window.clearTimeout(timer);
-  }, []);
-
+  // Ratings are read after the first paint: storage does not exist on the
+  // server, and reading it during render would break hydration.
   React.useEffect(() => {
     const timer = window.setTimeout(() => {
       try {
@@ -211,11 +188,6 @@ export function VoicePicker({
   }, []);
 
   React.useEffect(() => () => audioRef.current?.pause(), []);
-
-  const commit = React.useCallback((next: ClonedVoice[]) => {
-    setClones(next);
-    writeClones(next);
-  }, []);
 
   const rows = React.useMemo<VoiceRow[]>(() => {
     return (live ?? []).map((sample) => ({
@@ -275,8 +247,19 @@ export function VoicePicker({
     [rows, language, mood, gender, matches],
   );
 
-  const visibleClones = clones.filter((clone) =>
-    matches(`${clone.name} ${clone.language}`),
+  /** The voices this workspace owns: the ones imported here from a recording. */
+  const owned = React.useMemo(() => rows.filter((row) => row.sample.owned), [rows]);
+
+  /** The same search box filters both tabs, so a use case finds an import too. */
+  const visibleOwned = owned.filter((row) =>
+    matches(
+      [
+        row.voice.name,
+        row.personality,
+        row.useCase,
+        row.languages.map((item) => item.label).join(" "),
+      ].join(" "),
+    ),
   );
 
   /** Only languages some voice in the library actually offers. */
@@ -397,18 +380,21 @@ export function VoicePicker({
     );
   };
 
-  const savedClone = (clone: ClonedVoice) => {
-    setCloning(false);
-    commit([clone, ...readClones()]);
+  const imported = (voice: VoiceSample) => {
+    setImporting(false);
+    // The service has forgotten its cached listing and so has this screen: the
+    // voice joins what is already on display, instead of refetching a thousand
+    // rows to see one.
+    setLive((current) =>
+      current
+        ? [voice, ...current.filter((item) => item.id !== voice.id)]
+        : [voice],
+    );
+    setTab("mine");
     setNotice({
       tone: "ok",
-      text: `${clone.name} was saved. It becomes assignable once voice cloning is enabled here.`,
+      text: `${voice.name} is in your library now. Choose it to give it to ${employeeName}.`,
     });
-  };
-
-  const removeClone = (clone: ClonedVoice) => {
-    commit(readClones().filter((item) => item.id !== clone.id));
-    setNotice({ tone: "ok", text: `${clone.name} was removed from this device.` });
   };
 
   const clearFilters = () => {
@@ -426,17 +412,18 @@ export function VoicePicker({
           <h2 className="text-base font-semibold text-ink">Voice Library</h2>
           <p className="mt-0.5 max-w-xl text-xs leading-relaxed text-ink-soft">
             Pick the language first: the chips and the sample both follow it.
-            Every row is named the way the speech provider names it. Changing
-            the voice does not change the script.
+            A library row carries the name the speech provider gives it, an
+            imported one the name you gave it. Changing the voice does not
+            change the script.
           </p>
         </div>
         <button
           type="button"
-          onClick={() => setCloning(true)}
+          onClick={() => setImporting(true)}
           className={buttonVariants({ variant: "outline", size: "sm" })}
         >
           <Plus aria-hidden />
-          Clone a voice
+          Import voice
         </button>
       </div>
 
@@ -461,7 +448,7 @@ export function VoicePicker({
           onChange={setTab}
           options={[
             { value: "all", label: "All voices", count: rows.length },
-            { value: "clones", label: "My voices", count: clones.length },
+            { value: "mine", label: "My voices", count: owned.length },
           ]}
         />
         <p className="text-[11px] text-ink-soft">
@@ -566,13 +553,10 @@ export function VoicePicker({
               <span className="rounded bg-mist px-1.5 py-0.5 font-semibold text-ink-soft">
                 ₹{current.plan.rate}/min
               </span>
-              <VoiceId value={current.voice.id} />
             </p>
           ) : selectedId ? (
             <p className="flex items-center gap-1.5 text-[11px] text-ink-soft">
-              Selected:
-              <VoiceId value={selectedId} />
-              <span>· not offered by the library right now</span>
+              Selected: a voice the library does not list right now
             </p>
           ) : null}
         </div>
@@ -584,7 +568,7 @@ export function VoicePicker({
             placeholder={
               tab === "all"
                 ? "Search by name, language or use case"
-                : "Search your cloned voices"
+                : "Search the voices you imported"
             }
             className="sm:max-w-none"
           />
@@ -682,9 +666,38 @@ export function VoicePicker({
                   </header>
 
                   {inBand.length === 0 ? (
-                    <p className="px-3 py-8 text-center text-xs text-ink-soft">
-                      No {plan.label.toLowerCase()} voice matches these filters.
-                    </p>
+                    rows.some((row) => row.band === tier) ? (
+                      <p className="px-3 py-8 text-center text-xs leading-relaxed text-ink-soft">
+                        No {plan.label.toLowerCase()} voice matches these filters.
+                      </p>
+                    ) : tier === "premium" ? (
+                      // An empty band is where someone looks for the thing they
+                      // were told to add, so the answer sits here rather than in
+                      // the header button they may have scrolled past.
+                      <div className="flex flex-1 flex-col items-center justify-center gap-2 px-4 py-8 text-center">
+                        <p className="text-xs leading-relaxed text-ink-soft">
+                          Nothing premium yet. Import a recording and the voice
+                          it creates belongs to this workspace alone, at the
+                          premium rate.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => setImporting(true)}
+                          className={buttonVariants({
+                            variant: "outline",
+                            size: "sm",
+                          })}
+                        >
+                          <Plus aria-hidden />
+                          Import a voice
+                        </button>
+                      </div>
+                    ) : (
+                      <p className="px-3 py-8 text-center text-xs leading-relaxed text-ink-soft">
+                        No {plan.label.toLowerCase()} voices in the library right
+                        now.
+                      </p>
+                    )
                   ) : (
                     <ul className="max-h-[26rem] space-y-1.5 overflow-y-auto p-2">
                       {inBand.map((row) => (
@@ -714,28 +727,28 @@ export function VoicePicker({
               );
             })}
           </div>
-        ) : visibleClones.length === 0 ? (
+        ) : visibleOwned.length === 0 ? (
           <EmptyState
             icon={<Mic aria-hidden className="size-4" />}
             title={
-              clones.length === 0
-                ? "No cloned voices yet."
-                : "No clone matches this search."
+              owned.length === 0
+                ? "No voices of your own yet."
+                : "No voice matches this search."
             }
             description={
-              clones.length === 0
-                ? "Record ten seconds of clear speech, name the clone, and it appears here. Clones are kept in this browser."
-                : "Clear the search to see every clone again."
+              owned.length === 0
+                ? "Import a recording and it becomes a voice only this workspace can use, at the premium rate."
+                : "Clear the search to see every voice you imported."
             }
             action={
-              clones.length === 0 ? (
+              owned.length === 0 ? (
                 <button
                   type="button"
-                  onClick={() => setCloning(true)}
+                  onClick={() => setImporting(true)}
                   className={buttonVariants({})}
                 >
                   <Plus aria-hidden />
-                  Clone a voice
+                  Import a voice
                 </button>
               ) : (
                 <button
@@ -754,59 +767,36 @@ export function VoicePicker({
               <p className="text-sm font-semibold text-ink">
                 My voices
                 <span className="ml-1.5 text-[11px] font-normal text-ink-soft">
-                  {visibleClones.length} recorded here
+                  {visibleOwned.length} in this workspace
                 </span>
               </p>
-              <span className="rounded-md bg-mist px-1.5 py-0.5 text-[0.65rem] font-semibold text-ink-soft">
-                Not billed yet
+              <span className="shrink-0 rounded-md bg-cobalt-tint px-1.5 py-0.5 text-[0.65rem] font-semibold text-cobalt-deep">
+                ₹{VOICE_PLANS.premium.rate}/min
               </span>
             </header>
 
-            <ul className="space-y-1.5 p-2">
-              {visibleClones.map((clone, index) => (
-                <li key={clone.id}>
-                  <div className="flex items-start gap-2 rounded-lg border border-line bg-surface p-2">
-                    <span
-                      aria-hidden
-                      className={cn(
-                        "grid size-7 shrink-0 place-items-center rounded-full text-[0.65rem] font-semibold",
-                        AVATAR_TINTS[index % AVATAR_TINTS.length],
-                      )}
-                    >
-                      {clone.name.slice(0, 1)}
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="flex items-center gap-1.5">
-                        <span className="truncate text-[0.82rem] font-semibold text-ink">
-                          {clone.name}
-                        </span>
-                        <Badge variant="success">{clone.status}</Badge>
-                      </p>
-                      <p className="mt-0.5 truncate text-[0.68rem] text-ink-soft">
-                        {clone.language} · {takeLength(clone.durationMs)} recorded ·{" "}
-                        {cloneDate(clone.createdAt)}
-                      </p>
-                      <p className="mt-1 text-[0.62rem] text-ink-soft">
-                        The take stayed on this device, so there is no sample to
-                        play back and no billing rate to quote yet.
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => removeClone(clone)}
-                      aria-label={`Delete ${clone.name}`}
-                      className="grid size-7 shrink-0 place-items-center rounded-md border border-line text-ink-soft transition-colors hover:border-destructive/40 hover:text-destructive"
-                    >
-                      <Trash2 aria-hidden className="size-3.5" />
-                    </button>
-                  </div>
-                </li>
+            <ul className="max-h-[26rem] space-y-1.5 overflow-y-auto p-2">
+              {visibleOwned.map((row) => (
+                <VoiceRowItem
+                  key={row.voice.id}
+                  row={row}
+                  language={language}
+                  spoken={spokenFor(row)}
+                  chosen={row.voice.id === selectedId}
+                  playing={row.voice.id === playingId}
+                  loading={row.voice.id === loadingId}
+                  saving={row.voice.id === savingId}
+                  saveBusy={savingId !== null}
+                  rating={ratings[row.voice.id] ?? 0}
+                  onPlay={() => void togglePreview(row)}
+                  onChoose={() => void choose(row)}
+                  onRate={(value) => rate(row.voice.id, value)}
+                />
               ))}
             </ul>
 
             <p className="mt-auto border-t border-line px-3 py-2 text-[11px] leading-relaxed text-ink-soft">
-              A clone becomes assignable once voice cloning is enabled on this
-              deployment.
+              {VOICE_PLANS.premium.blurb} Only this workspace can use them.
             </p>
           </div>
         )}
@@ -820,10 +810,10 @@ export function VoicePicker({
         judge the speaker rather than the words. Ratings stay in this browser.
       </p>
 
-      {cloning ? (
-        <VoiceCloneDialog
-          onClose={() => setCloning(false)}
-          onSaved={savedClone}
+      {importing ? (
+        <VoiceImportDialog
+          onClose={() => setImporting(false)}
+          onSaved={imported}
           defaultLanguage={defaultLanguage}
         />
       ) : null}
@@ -913,12 +903,6 @@ function VoiceRowItem({
           <span className="flex items-center gap-1.5">
             <span className="truncate text-[0.82rem] font-semibold text-ink">
               {display}
-            </span>
-            <span
-              title="Voice ID"
-              className="shrink-0 font-mono text-[0.6rem] text-ink-soft/80"
-            >
-              {row.voice.id}
             </span>
             {row.gender === "unspecified" ? null : (
               <span
@@ -1032,50 +1016,5 @@ function LanguagePill({
       </span>
       {children}
     </button>
-  );
-}
-
-/**
- * The id the API takes for this voice, with the copy control the docs point
- * operators to. Clipboard access can be blocked; the id stays selectable then.
- */
-function VoiceId({ value }: { value: string }) {
-  const [copied, setCopied] = React.useState(false);
-  const timer = React.useRef<number | null>(null);
-
-  React.useEffect(
-    () => () => {
-      if (timer.current !== null) window.clearTimeout(timer.current);
-    },
-    [],
-  );
-
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(true);
-      if (timer.current !== null) window.clearTimeout(timer.current);
-      timer.current = window.setTimeout(() => setCopied(false), 1600);
-    } catch {
-      // Blocked by permissions: the id is on screen and can be selected by hand.
-    }
-  };
-
-  return (
-    <span className="inline-flex max-w-full items-center gap-1">
-      <code className="truncate font-mono text-[0.62rem]">{value}</code>
-      <button
-        type="button"
-        onClick={() => void copy()}
-        aria-label={copied ? "Voice ID copied" : `Copy voice ID ${value}`}
-        className="shrink-0 rounded p-0.5 text-ink-soft transition-colors hover:text-ink"
-      >
-        {copied ? (
-          <Check aria-hidden className="size-3" />
-        ) : (
-          <Copy aria-hidden className="size-3" />
-        )}
-      </button>
-    </span>
   );
 }

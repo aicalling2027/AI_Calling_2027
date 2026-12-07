@@ -1,11 +1,11 @@
 /**
- * Pricing, Voices, Solutions and Revenue Systems copy.
+ * Pricing, Solutions and Revenue Systems copy.
  *
  * PLACEHOLDER policy: AOTMS has not approved plan prices, customer logos or
  * performance figures, so none appear here. The one exception is the pair of
- * voice rates on the Voices page (premium and standard, per connected minute),
- * which are approved for publication. Where a fact is missing the page says so
- * explicitly instead of inventing one.
+ * voice rates (Standard ₹5, Premium ₹7 per connected minute), which are approved
+ * for publication. Where a fact is missing the page says so explicitly instead
+ * of inventing one.
  */
 
 import type { CardItem, StepItem } from "@/components/sections/cards";
@@ -21,7 +21,7 @@ export const pricingPage = {
   title: "Pricing that follows your call volume.",
   summary:
     "Three plans are published on the home page - Free, Basic and Popular. Larger or mixed volumes are quoted per account from your call count, languages and channels.",
-  note: "Published plan prices are monthly and exclude taxes. Usage beyond a plan's included credits is billed at the per-minute voice rates shown on the Voices page.",
+  note: "Published plan prices are monthly and exclude taxes. Usage beyond a plan's included credits is billed per connected minute - ₹5 for a Standard voice, ₹7 for a Premium one.",
   factors: [
     {
       title: "Call volume",
@@ -86,48 +86,6 @@ export const pricingPage = {
       question: "What happens when we outgrow a plan?",
       answer:
         "Beyond the published plans, moving up is a re-quote per account rather than a migration between fixed tiers.",
-    },
-  ] satisfies FaqItem[],
-};
-
-/* ------------------------------------------------------------------- voices */
-
-export const voicesPage = {
-  eyebrow: "Voice catalogue",
-  title: "Hear the voice in the language it will speak.",
-  summary:
-    "Every AI employee runs on one voice. The library is read from our speech provider as it is published - several hundred voices, and every one of them renders the same eleven Indian languages. Play a voice in the language your customers use, rate the sample, and keep the ones your customers follow.",
-  note: "Each sample is one short line, synthesised on demand, so the first play of a voice in a new language takes a few seconds.",
-  catalogue: {
-    eyebrow: "Catalogue",
-    title: "Filter, listen, keep the ones that sound right.",
-    body: "A card is labelled with the voice's own name - the same name it carries wherever it is used - so the voice you approved is the voice you book. Choosing a language filters the list to the voices that speak it and plays the sample in it.",
-  },
-  faq: [
-    {
-      question: "How is a voice billed?",
-      answer:
-        "Each voice sits in one of two bands, billed per connected minute: Premium at ₹7 and Standard at ₹5. A call that is never connected is not billed.",
-    },
-    {
-      question: "Is a voice the same in every language?",
-      answer:
-        "Yes. A voice keeps its name wherever it is used, and the same speaker answers behind it. Only the language of the sample changes.",
-    },
-    {
-      question: "Does the sample sound like the call?",
-      answer:
-        "It is the same speaker that answers the phone. The sentence is fixed for the sample, so judge the language and the pacing rather than the words.",
-    },
-    {
-      question: "Can I change the voice later?",
-      answer:
-        "Yes. The voice is set per AI employee, so two campaigns can sound different. Changing it leaves earlier transcripts and recordings as they were.",
-    },
-    {
-      question: "Can we use our own recorded voice?",
-      answer:
-        "Voice cloning is not part of the published catalogue. Ask the team in writing if you need it before a rollout.",
     },
   ] satisfies FaqItem[],
 };

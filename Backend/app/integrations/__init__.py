@@ -60,10 +60,16 @@ def request_json(
     params: dict[str, Any] | None = None,
     json_body: dict[str, Any] | None = None,
     data: dict[str, Any] | None = None,
+    files: dict[str, tuple[str, bytes, str]] | None = None,
     timeout: float = DEFAULT_TIMEOUT,
     retries: int = DEFAULT_RETRIES,
 ) -> ProviderResponse:
-    """Perform an HTTP request with retries and uniform error handling."""
+    """Perform an HTTP request with retries and uniform error handling.
+
+    ``files`` turns the body into ``multipart/form-data``, which is how a vendor
+    that takes an upload expects it. The caller must not set ``Content-Type``
+    in that case: ``httpx`` has to write the boundary itself.
+    """
     started = time.perf_counter()
     last_error: str = ""
     last_status: int | None = None
@@ -78,6 +84,7 @@ def request_json(
                     params=params,
                     json=json_body,
                     data=data,
+                    files=files,
                 )
             elapsed = int((time.perf_counter() - started) * 1000)
 

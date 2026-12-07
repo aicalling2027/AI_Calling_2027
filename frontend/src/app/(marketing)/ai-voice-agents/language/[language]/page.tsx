@@ -83,13 +83,10 @@ export default async function LanguagePage({
         body={language.summary}
         note={`${language.name} · ${language.nativeName} · ${language.code}`}
         breadcrumb={[
-          { label: "Languages", href: "/voices" },
+          { label: "Languages" },
           { label: language.name },
         ]}
-        actions={[
-          { label: "Request a sample", href: "/contact", tone: "primary" },
-          { label: "See all languages", href: "/voices", tone: "secondary" },
-        ]}
+        actions={[{ label: "Request a sample", href: "/contact", tone: "primary" }]}
       />
 
       <Section>
@@ -174,7 +171,7 @@ export default async function LanguagePage({
         title={`Hear ${language.name} before you decide.`}
         body="A live call in your own script is the only reliable test."
         primary={{ label: "Request a sample", href: "/contact" }}
-        secondary={{ label: "See all voices", href: "/voices" }}
+        secondary={{ label: "See pricing", href: "/pricing" }}
       />
     </>
   );

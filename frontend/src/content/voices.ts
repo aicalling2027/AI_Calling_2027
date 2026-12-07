@@ -1,10 +1,11 @@
 /**
  * The shape of `GET /api/v1/voices`, and the line every preview speaks.
  *
- * The catalogue itself is not bundled any more. Each voice is a Cartesia voice,
- * listed live when the page mounts, so a voice the provider publishes or retires
- * appears or disappears without a deploy. Only `/voices` and the dashboard's
- * voice picker read this module; the landing page lists no voices at all.
+ * The catalogue itself is not bundled. Each voice is a Cartesia voice, listed
+ * live when the dashboard picker mounts, so a voice the provider publishes or
+ * retires appears or disappears without a deploy. The marketing site lists no
+ * voices and has no catalogue route; only the employee voice picker reads this
+ * module.
  */
 
 /** One entry of `GET /api/v1/voices` - the live voice library. */
@@ -19,14 +20,26 @@ export type VoiceSample = {
   personality: string;
   use_case: string;
   languages: { code: string; label: string }[];
+  /**
+   * The calling languages the provider says this voice speaks as a native. A
+   * voice is offered in all of them; being native in one is what the premium
+   * rate pays for.
+   */
+  native_languages?: string[];
   preview_language: string;
   /** The exact line the preview endpoint synthesises. */
   sample_text: string;
   featured: boolean;
   /** The public name of the model the voice is synthesised with. */
   model: string;
-  /** What the call is billed at: only Pro voice clones are Premium. */
+  /** What the call is billed at: a voice the workspace owns, or a native of a calling language. */
   tier: "premium" | "standard";
+  /**
+   * True when this workspace owns the voice - it was imported here from a
+   * recording - so it is listed under the picker's own voices rather than in
+   * the shared library.
+   */
+  owned?: boolean;
 };
 
 /**
@@ -34,7 +47,7 @@ export type VoiceSample = {
  *
  * Mirrors `PREVIEW_LINES` in `Backend/app/core/constants.py`: one short clause,
  * written in its own script because the voice reads the text as written. The
- * catalogue payload only carries the default line, so `/voices` reads its own
+ * catalogue payload only carries the default line, so the picker reads its own
  * copy to show what the sample will actually say in the chosen language.
  */
 export const PREVIEW_LINES: Record<string, string> = {

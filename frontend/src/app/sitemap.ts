@@ -20,7 +20,6 @@ export default function sitemap(): MetadataRoute.Sitemap {
     "/product/campaigns",
     "/product/instant-leads",
     "/pricing",
-    "/voices",
     "/solutions",
     "/revenue-systems",
     "/about",

@@ -6,8 +6,8 @@
  * testimonials or customer names are invented. Replace the text with approved
  * AOTMS messaging — components read from this file, so no UI changes are needed.
  *
- * The voice catalogue is not here: see `content/voices.ts`. The landing page
- * lists no voices.
+ * The voice library is not here: it belongs to the dashboard's employee voice
+ * picker (`content/voices.ts`). The marketing site lists no voices.
  */
 
 export const hero = {

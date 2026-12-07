@@ -255,6 +255,13 @@ async function credential(): Promise<Credential> {
 type ApiRequest = {
   method?: "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
   body?: unknown;
+  /**
+   * A multipart upload, taking the place of `body`.
+   *
+   * The browser has to write the boundary itself, so no `Content-Type` is set
+   * for one of these - a fixed header would contradict the body.
+   */
+  form?: FormData;
 };
 
 /** `fetch` rejects synchronously on control or non-ASCII characters. */
@@ -303,11 +310,15 @@ export async function apiFetch<T>(path: string, init: ApiRequest = {}): Promise<
       method: init.method ?? "GET",
       headers: {
         Authorization: `Bearer ${token}`,
-        ...(init.body === undefined ? {} : { "Content-Type": "application/json" }),
+        ...(init.body === undefined || init.form
+          ? {}
+          : { "Content-Type": "application/json" }),
       },
-      body: init.body === undefined ? undefined : JSON.stringify(init.body),
+      body: init.form ?? (init.body === undefined ? undefined : JSON.stringify(init.body)),
       cache: "no-store",
-      signal: AbortSignal.timeout(15_000),
+      // An upload carries a recording and a clone behind it, so it gets its own
+      // ceiling: a read's fifteen seconds is a timeout, not a slow import.
+      signal: AbortSignal.timeout(init.form ? 90_000 : 15_000),
     });
 
   const isRead = !init.method || init.method === "GET";

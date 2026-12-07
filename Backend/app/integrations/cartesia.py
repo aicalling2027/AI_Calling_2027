@@ -39,12 +39,19 @@ def configured() -> bool:
     return settings.enabled(settings.cartesia_api_key)
 
 
-def _headers() -> dict[str, str]:
-    return {
+def _headers(*, json_content: bool = True) -> dict[str, str]:
+    """Auth every call needs, plus the JSON content type those calls send.
+
+    An upload must not set it: ``multipart/form-data`` carries a boundary that
+    only the encoder knows, and a fixed header would contradict the body.
+    """
+    headers = {
         "Authorization": f"Bearer {settings.cartesia_api_key}",
         "Cartesia-Version": settings.cartesia_version,
-        "Content-Type": "application/json",
     }
+    if json_content:
+        headers["Content-Type"] = "application/json"
+    return headers
 
 
 def auth_failed(result: ProviderResponse) -> bool:
@@ -60,17 +67,24 @@ def auth_failure_message() -> str:
     )
 
 
-def raise_for_failure(result: ProviderResponse, *, action: str) -> None:
+def raise_for_failure(
+    result: ProviderResponse, *, action: str, forbidden_hint: str | None = None
+) -> None:
     """Turn a failed call into the right API error.
 
     ``result.error`` is already sanitised by the transport, so nothing
-    credential-shaped can reach the response.
+    credential-shaped can reach the response. ``forbidden_hint`` replaces the
+    credential message on a 403 for calls where 403 also means a plan that does
+    not include the feature - there the operator has two things to check.
     """
     if result.ok:
         return
     if auth_failed(result):
+        message = auth_failure_message()
+        if forbidden_hint and result.status_code == 403:
+            message = forbidden_hint
         raise ProviderNotConfiguredError(
-            auth_failure_message(),
+            message,
             details={"provider": PROVIDER, "status_code": result.status_code},
         )
     raise ProviderError(
@@ -138,6 +152,44 @@ def all_voices() -> ProviderResponse:
             break
 
     return ProviderResponse(ok=True, data={"items": voices}, latency_ms=0)
+
+
+def clone_voice(
+    *,
+    name: str,
+    language: str,
+    clip: bytes,
+    filename: str,
+    content_type: str,
+) -> ProviderResponse:
+    """Create a voice in this workspace from one recorded clip.
+
+    ``language`` is an ISO 639-1 code (see :func:`iso_language`) and ``access``
+    is pinned to ``private``: an imported voice belongs to the workspace that
+    recorded it, never to the public library other tenants read.
+
+    Never retried. A clone is not idempotent - a second attempt after a slow
+    response would create a second copy of the same voice with a new id, which
+    nothing in this product would ever clean up.
+    """
+    if not configured():
+        return ProviderResponse(
+            ok=False,
+            error="Cartesia is not configured on this deployment.",
+            status_code=None,
+        )
+
+    return request_json(
+        "POST",
+        _url("/voices/clone"),
+        provider=PROVIDER,
+        headers=_headers(json_content=False),
+        data={"name": name, "language": language, "access": "private"},
+        files={"clip": (filename, clip, content_type)},
+        # One upload and one model run: more room than a listing, still bounded.
+        timeout=float(settings.cartesia_timeout_seconds) * 2,
+        retries=0,
+    )
 
 
 def synthesize(

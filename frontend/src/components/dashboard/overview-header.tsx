@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Plus, Zap } from "lucide-react";
 
+import { GreetingVoice } from "@/components/dashboard/greeting-voice";
 import { buttonVariants } from "@/components/ui/button";
 
 /**
@@ -23,6 +24,7 @@ export function OverviewHeader({ name }: { name: string }) {
           A 30-day view of what your AI employees handled. Figures are sample
           data until the calling APIs land.
         </p>
+        <GreetingVoice />
       </div>
 
       <div className="flex flex-wrap items-center gap-2">

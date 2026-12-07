@@ -178,6 +178,34 @@ PREVIEW_LINES: Final[dict[str, str]] = {
 #: The language a preview leads with when the caller names none.
 PREVIEW_LANGUAGE: Final[str] = "en-IN"
 
+#: What the dashboard says to the person signed in, per language, as a
+#: ``(lead, tail)`` pair: with a name they read "Hi Asha, how are you?", and
+#: without one "Hi, how are you?". The tail carries its own punctuation because
+#: not every script ends a question the same way.
+#:
+#: The sentence is composed here rather than accepted from the caller, so the
+#: greeting endpoint stays a greeting and never becomes a synthesiser anyone
+#: can type into.
+GREETING_LINES: Final[dict[str, tuple[str, str]]] = {
+    "en-IN": ("Hi", "how are you?"),
+    "hi-IN": ("नमस्ते", "आप कैसे हैं?"),
+    "bn-IN": ("নমস্কার", "আপনি কেমন আছেন?"),
+    "ta-IN": ("வணக்கம்", "நீங்கள் எப்படி இருக்கிறீர்கள்?"),
+    "te-IN": ("హాయ్", "ఎలా ఉన్నావు?"),
+    "gu-IN": ("નમસ્તે", "તમે કેમ છો?"),
+    "kn-IN": ("ನಮಸ್ಕಾರ", "ನೀವು ಹೇಗಿದ್ದೀರಿ?"),
+    "ml-IN": ("ഹായ്", "സുഖമാണോ?"),
+    "mr-IN": ("नमस्कार", "तुम्ही कसे आहात?"),
+    "pa-IN": ("ਸਤ ਸ੍ਰੀ ਅਕਾਲ", "ਤੁਸੀਂ ਕਿਵੇਂ ਹੋ?"),
+    "or-IN": ("ନମସ୍କାର", "ଆପଣ କେମିତି ଅଛନ୍ତି?"),
+}
+
+#: How many standard voices the picker lists. The provider publishes close to
+#: a thousand public voices, which is a list nobody finishes; the better part
+#: of a hundred is. Premium voices are never cut, because each one is either
+#: paid for or speaks its language as a native.
+STANDARD_VOICE_LIMIT: Final[int] = 100
+
 #: What the catalogue calls the speech model every voice is rendered with.
 #:
 #: The provider's own model id never leaves the server: the API and every card

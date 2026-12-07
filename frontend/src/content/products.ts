@@ -141,11 +141,6 @@ export const productPages: ProductPage[] = [
         href: "/product/instant-leads",
         body: "Call a single new lead the moment it arrives.",
       },
-      {
-        label: "Voices",
-        href: "/voices",
-        body: "Hear the voices available for inbound conversations.",
-      },
     ],
   },
   {

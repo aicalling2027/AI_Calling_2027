@@ -71,7 +71,6 @@ export const primaryNav: NavItem[] = [
       },
     ],
   },
-  { label: "Voices", href: "/voices" },
   { label: "Pricing", href: "/pricing" },
   { label: "Solutions", href: "/solutions" },
   {
@@ -139,7 +138,6 @@ export const footerNav: { title: string; links: NavLink[] }[] = [
       { label: "Inbound", href: "/product/inbound" },
       { label: "Campaigns", href: "/product/campaigns" },
       { label: "Instant Leads", href: "/product/instant-leads" },
-      { label: "Voices", href: "/voices" },
       { label: "Pricing", href: "/pricing" },
     ],
   },

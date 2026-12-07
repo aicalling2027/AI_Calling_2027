@@ -1,21 +1,22 @@
 "use client";
 
 /**
- * Instant voice cloning, in the three steps the product promises: record,
+ * Importing a voice, in the three steps the product promises: record,
  * personalise, consent.
  *
- * The take is captured with MediaRecorder in the browser and never leaves it -
- * this deployment has no provider-side cloning, so the flow ends by saving the
- * clone's identity (name, language, length) through `onSaved`. The consent
- * checkbox is mandatory because a clone without recorded permission must not
- * exist anywhere, even as a local record.
+ * The take is either recorded with MediaRecorder or picked from a file, and the
+ * third step uploads it once. The recording *is* the voice: the import endpoint
+ * clones it into this workspace, so what `onSaved` receives is a voice that can
+ * be assigned straight away, not a note that one might exist later.
  *
- * Ten seconds is the whole take: long enough for a usable persona, short enough
- * that re-recording after a stumble costs nothing.
+ * The consent checkbox is mandatory because a clone without recorded permission
+ * must not exist anywhere. Ten seconds is the whole take: long enough for a
+ * usable persona, short enough that recording again after a stumble costs
+ * nothing.
  */
 
 import * as React from "react";
-import { Mic, RotateCcw, Shuffle, Square } from "lucide-react";
+import { FileAudio, Mic, RotateCcw, Shuffle, Square } from "lucide-react";
 
 import {
   Field,
@@ -24,13 +25,16 @@ import {
   TextInput,
 } from "@/components/dashboard/ui/kit";
 import { buttonVariants } from "@/components/ui/button";
-import { LANGUAGES } from "@/content/workspace";
-import type { ClonedVoice } from "@/lib/cloned-voices";
-import { newCloneId } from "@/lib/cloned-voices";
+import { languageCodeOf, VOICE_LANGUAGES } from "@/content/voice-catalogue";
+import type { VoiceSample } from "@/content/voices";
 import { cn } from "@/lib/utils";
 
 /** The take length the product promises. */
 const MAX_TAKE_MS = 10_000;
+
+/** The ceiling the import endpoint enforces, checked here so a huge file fails
+ * instantly instead of after a minute of upload. */
+const MAX_CLIP_BYTES = 16 * 1024 * 1024;
 
 /** Short enough to read in about ten seconds, plain enough to read cleanly. */
 const PASSAGES = [
@@ -39,38 +43,78 @@ const PASSAGES = [
   "Our support desk answers in twelve Indian languages, and a real person reads every request that comes in.",
 ];
 
+/**
+ * The containers the voice service reads, by the type a recording reports.
+ *
+ * Anything absent - notably the `audio/mp4` Safari records - cannot be
+ * imported, so it is refused here with advice rather than after an upload.
+ */
+const RECORDING_FORMATS: Record<string, { extension: string; mime: string }> = {
+  "audio/webm": { extension: "webm", mime: "audio/webm" },
+  "audio/ogg": { extension: "ogg", mime: "audio/ogg" },
+  "audio/wav": { extension: "wav", mime: "audio/wav" },
+  "audio/x-wav": { extension: "wav", mime: "audio/wav" },
+  "audio/mpeg": { extension: "mp3", mime: "audio/mpeg" },
+  "audio/flac": { extension: "flac", mime: "audio/flac" },
+  "audio/x-flac": { extension: "flac", mime: "audio/flac" },
+};
+
 const STEP_LABELS = ["Record", "Personalise", "Consent"] as const;
 
 type Phase = "idle" | "recording" | "recorded";
 
+/** The recording on its way to becoming a voice. */
+type Take = {
+  blob: Blob;
+  filename: string;
+  /** How long the take runs. Absent when the file was picked, not recorded. */
+  durationMs?: number;
+};
+
 const seconds = (value: number) => `${(value / 1000).toFixed(1)}s`;
 
-export function VoiceCloneDialog({
+/** `audio/webm;codecs=opus` -> `audio/webm`. */
+const baseType = (value: string) => value.split(";", 1)[0].trim().toLowerCase();
+
+const megabytes = (bytes: number) => `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+
+const takeLabel = (take: Take) =>
+  take.durationMs === undefined
+    ? `${take.filename} · ${megabytes(take.blob.size)}`
+    : `${seconds(take.durationMs)} recorded`;
+
+export function VoiceImportDialog({
   onClose,
   onSaved,
   defaultLanguage,
 }: {
   onClose: () => void;
-  /** Called with the saved clone once consent has been given. */
-  onSaved: (clone: ClonedVoice) => void;
+  /** Called with the voice this workspace now owns. */
+  onSaved: (voice: VoiceSample) => void;
+  /** Language the import opens on, as the employee form stores it. */
   defaultLanguage: string;
 }) {
   const [step, setStep] = React.useState<0 | 1 | 2>(0);
-  const [language, setLanguage] = React.useState(defaultLanguage);
+  const [language, setLanguage] = React.useState(
+    () => languageCodeOf(defaultLanguage) ?? "en-IN",
+  );
   const [passage, setPassage] = React.useState(0);
   const [phase, setPhase] = React.useState<Phase>("idle");
   const [elapsed, setElapsed] = React.useState(0);
+  const [take, setTake] = React.useState<Take | null>(null);
   const [takeUrl, setTakeUrl] = React.useState<string | null>(null);
   const [name, setName] = React.useState("");
   const [consent, setConsent] = React.useState(false);
+  const [saving, setSaving] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
 
   const recorderRef = React.useRef<MediaRecorder | null>(null);
   const streamRef = React.useRef<MediaStream | null>(null);
   const tickerRef = React.useRef<number | null>(null);
   const takeRef = React.useRef<string | null>(null);
+  const fileRef = React.useRef<HTMLInputElement | null>(null);
 
-  /** Stop the microphone, the clock and the take URL. Safe to call twice. */
+  /** Stop the microphone and the clock. Safe to call twice. */
   const release = React.useCallback(() => {
     if (tickerRef.current !== null) {
       window.clearInterval(tickerRef.current);
@@ -90,6 +134,17 @@ export function VoiceCloneDialog({
       takeRef.current = null;
     }
     setTakeUrl(null);
+    setTake(null);
+  }, []);
+
+  /** Make one recording the take: its preview, and what will be uploaded. */
+  const adopt = React.useCallback((next: Take) => {
+    if (takeRef.current) URL.revokeObjectURL(takeRef.current);
+    const url = URL.createObjectURL(next.blob);
+    takeRef.current = url;
+    setTakeUrl(url);
+    setTake(next);
+    setError(null);
   }, []);
 
   // Mounted only while the dialog is open, so the first render is already a
@@ -111,7 +166,7 @@ export function VoiceCloneDialog({
       !navigator.mediaDevices?.getUserMedia ||
       typeof MediaRecorder === "undefined"
     ) {
-      setError("This browser cannot record audio. Chrome, Edge or Safari can.");
+      setError("This browser cannot record audio. Choose a recording instead.");
       return;
     }
 
@@ -122,6 +177,7 @@ export function VoiceCloneDialog({
       const chunks: Blob[] = [];
       const recorder = new MediaRecorder(stream);
       recorderRef.current = recorder;
+      const startedAt = Date.now();
 
       recorder.ondataavailable = (event) => {
         if (event.data.size > 0) chunks.push(event.data);
@@ -135,22 +191,38 @@ export function VoiceCloneDialog({
           tickerRef.current = null;
         }
         setPhase("recorded");
+
         if (chunks.length === 0) {
           setError("The take came back empty. Record it again.");
           return;
         }
-        const url = URL.createObjectURL(
-          new Blob(chunks, { type: recorder.mimeType || "audio/webm" }),
-        );
-        takeRef.current = url;
-        setTakeUrl(url);
+
+        const recorded = new Blob(chunks, { type: recorder.mimeType || "audio/webm" });
+        const format = RECORDING_FORMATS[baseType(recorded.type)];
+        if (!format) {
+          // Safari records MP4, which the voice service does not take. Say so
+          // now: uploading it would only come back refused.
+          setError(
+            "This browser records in a format the voice service cannot import. Choose a recording instead, or record in Chrome or Edge.",
+          );
+          return;
+        }
+
+        const run = Math.min(MAX_TAKE_MS, Date.now() - startedAt);
+        setElapsed(run);
+        adopt({
+          // Re-typed without the codec parameter, so the upload states exactly
+          // one container.
+          blob: recorded.slice(0, recorded.size, format.mime),
+          filename: `take.${format.extension}`,
+          durationMs: run,
+        });
       };
 
       recorder.start();
       setPhase("recording");
       setElapsed(0);
 
-      const startedAt = Date.now();
       tickerRef.current = window.setInterval(() => {
         const run = Date.now() - startedAt;
         if (run >= MAX_TAKE_MS) {
@@ -161,12 +233,11 @@ export function VoiceCloneDialog({
         setElapsed(run);
       }, 100);
     } catch (cause) {
-      const blocked =
-        cause instanceof Error && cause.name === "NotAllowedError";
+      const blocked = cause instanceof Error && cause.name === "NotAllowedError";
       setError(
         blocked
           ? "Microphone access was blocked. Allow it in the browser, then record again."
-          : "The microphone could not be opened. Check your input device and try again.",
+          : "The microphone could not be opened. Check your input device, or choose a recording.",
       );
       setPhase("idle");
       release();
@@ -177,18 +248,78 @@ export function VoiceCloneDialog({
     if (recorderRef.current?.state === "recording") recorderRef.current.stop();
   };
 
-  const save = () => {
-    if (!name.trim() || !consent) return;
+  const chooseFile = (file: File | null | undefined) => {
+    if (!file) return;
     release();
-    dropTake();
-    onSaved({
-      id: newCloneId(),
-      name: name.trim(),
-      language,
-      durationMs: elapsed,
-      createdAt: new Date().toISOString(),
-      status: "Saved",
-    });
+    setPhase("recorded");
+
+    if (file.size > MAX_CLIP_BYTES) {
+      setError(
+        `${file.name} is ${megabytes(file.size)}. The voice service takes recordings up to 16 MB.`,
+      );
+      return;
+    }
+    if (file.size === 0) {
+      setError(`${file.name} is empty. Choose another recording.`);
+      return;
+    }
+
+    // The service reads the container from the file, so an extension it cannot
+    // take is named here, before the upload.
+    if (!/(\.flac|\.mp3|\.mpeg|\.mpga|\.oga|\.ogg|\.wav|\.webm)$/i.test(file.name)) {
+      setError(
+        `${file.name} is not a format the voice service imports. Use FLAC, MP3, OGG, WAV or WebM.`,
+      );
+      return;
+    }
+
+    adopt({ blob: file, filename: file.name });
+  };
+
+  const stopNow = () => {
+    release();
+    setPhase("idle");
+    setElapsed(0);
+  };
+
+  const submit = async () => {
+    if (!take || !name.trim() || !consent || saving) return;
+
+    setSaving(true);
+    setError(null);
+
+    const form = new FormData();
+    form.append(
+      "clip",
+      new File([take.blob], take.filename, { type: take.blob.type }),
+      take.filename,
+    );
+    form.append("name", name.trim());
+    form.append("language", language);
+
+    try {
+      const response = await fetch("/api/voices", { method: "POST", body: form });
+      const payload = (await response.json().catch(() => null)) as
+        | { voice?: VoiceSample; error?: { message?: string } }
+        | null;
+
+      if (!response.ok || !payload?.voice) {
+        throw new Error(
+          payload?.error?.message ??
+            `The voice could not be imported (the server answered ${response.status}).`,
+        );
+      }
+
+      release();
+      onSaved(payload.voice);
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : "The voice could not be imported. Try again.",
+      );
+      setSaving(false);
+    }
   };
 
   const readSeconds = Math.max(
@@ -200,8 +331,8 @@ export function VoiceCloneDialog({
     <Modal
       open
       onClose={onClose}
-      title="Clone a voice"
-      description="Record ten seconds of clear speech, name the clone, then confirm you have the rights to use it."
+      title="Import a voice"
+      description="Record ten seconds of clear speech or choose a recording, name the voice, then confirm you have the rights to use it."
       footer={
         step === 0 ? (
           <>
@@ -215,7 +346,7 @@ export function VoiceCloneDialog({
             <button
               type="button"
               onClick={() => setStep(1)}
-              disabled={!takeUrl}
+              disabled={!take}
               className={buttonVariants({})}
             >
               Continue
@@ -225,7 +356,10 @@ export function VoiceCloneDialog({
           <>
             <button
               type="button"
-              onClick={() => setStep(0)}
+              onClick={() => {
+                stopNow();
+                setStep(0);
+              }}
               className={buttonVariants({ variant: "outline" })}
             >
               Back
@@ -244,17 +378,18 @@ export function VoiceCloneDialog({
             <button
               type="button"
               onClick={() => setStep(1)}
+              disabled={saving}
               className={buttonVariants({ variant: "outline" })}
             >
               Back
             </button>
             <button
               type="button"
-              onClick={save}
-              disabled={!consent}
+              onClick={() => void submit()}
+              disabled={!consent || saving || !take}
               className={buttonVariants({})}
             >
-              Save clone
+              {saving ? "Importing…" : "Import voice"}
             </button>
           </>
         )
@@ -300,17 +435,17 @@ export function VoiceCloneDialog({
         <div className="space-y-3">
           <Field
             label="Language"
-            htmlFor="clone-language"
-            hint="Record in the language you will use the clone for. A clone does not carry an accent across languages."
+            htmlFor="import-language"
+            hint="Record in the language the voice will speak on calls. A clone does not carry an accent across languages."
           >
             <SelectInput
-              id="clone-language"
+              id="import-language"
               value={language}
               onChange={(event) => setLanguage(event.target.value)}
             >
-              {LANGUAGES.map((item) => (
-                <option key={item} value={item}>
-                  {item}
+              {VOICE_LANGUAGES.map((item) => (
+                <option key={item.code} value={item.code}>
+                  {item.label}
                 </option>
               ))}
             </SelectInput>
@@ -336,7 +471,7 @@ export function VoiceCloneDialog({
             </p>
             <p className="mt-1.5 text-[11px] text-ink-soft">
               About {readSeconds} seconds. Speak clearly, in a quiet room, with
-              no music.
+              no music. Ten seconds is the limit.
             </p>
           </div>
 
@@ -370,33 +505,72 @@ export function VoiceCloneDialog({
                 Stop recording
               </button>
             </div>
-          ) : takeUrl ? (
+          ) : takeUrl && take ? (
             <div className="space-y-2">
               <audio
                 src={takeUrl}
                 controls
-                aria-label="Your recording"
+                aria-label="The recording that will be imported"
                 className="w-full"
               />
+              <p className="text-[11px] text-ink-soft">{takeLabel(take)}</p>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => void startRecording()}
+                  className={buttonVariants({ variant: "outline", size: "sm" })}
+                >
+                  <RotateCcw aria-hidden />
+                  Record again
+                </button>
+                <button
+                  type="button"
+                  onClick={() => fileRef.current?.click()}
+                  className={buttonVariants({ variant: "outline", size: "sm" })}
+                >
+                  <FileAudio aria-hidden />
+                  Choose another file
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-2">
               <button
                 type="button"
                 onClick={() => void startRecording()}
-                className={buttonVariants({ variant: "outline", size: "sm" })}
+                className={buttonVariants({ className: "w-full" })}
               >
-                <RotateCcw aria-hidden />
-                Re-record
+                <Mic aria-hidden />
+                Start recording
               </button>
+              <button
+                type="button"
+                onClick={() => fileRef.current?.click()}
+                className={buttonVariants({
+                  variant: "outline",
+                  className: "w-full",
+                })}
+              >
+                <FileAudio aria-hidden />
+                Choose a recording
+              </button>
+              <p className="text-center text-[11px] text-ink-soft">
+                FLAC, MP3, OGG, WAV or WebM, up to 16 MB.
+              </p>
             </div>
-          ) : (
-            <button
-              type="button"
-              onClick={() => void startRecording()}
-              className={buttonVariants({ className: "w-full" })}
-            >
-              <Mic aria-hidden />
-              Start recording
-            </button>
           )}
+
+          <input
+            ref={fileRef}
+            type="file"
+            accept=".flac,.mp3,.mpeg,.mpga,.oga,.ogg,.wav,.webm,audio/*"
+            className="hidden"
+            onChange={(event) => {
+              chooseFile(event.target.files?.[0]);
+              // Clear the value, so choosing the same file again still fires.
+              event.target.value = "";
+            }}
+          />
 
           {error ? (
             <p role="alert" className="text-xs text-destructive">
@@ -410,11 +584,11 @@ export function VoiceCloneDialog({
         <div className="space-y-3">
           <Field
             label="Name this voice"
-            htmlFor="clone-name"
+            htmlFor="import-name"
             hint="A specific name beats a default label: Course narrator v2 is easier to find than My voice."
           >
             <TextInput
-              id="clone-name"
+              id="import-name"
               value={name}
               maxLength={40}
               placeholder="e.g. Priya - course narrator"
@@ -424,11 +598,14 @@ export function VoiceCloneDialog({
 
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded-lg border border-line bg-surface p-3 text-xs">
             <dt className="text-ink-soft">Language</dt>
-            <dd className="text-ink">{language}</dd>
-            <dt className="text-ink-soft">Take</dt>
-            <dd className="text-ink">{seconds(elapsed)}</dd>
+            <dd className="text-ink">
+              {VOICE_LANGUAGES.find((item) => item.code === language)?.label ??
+                language}
+            </dd>
             <dt className="text-ink-soft">Recording</dt>
-            <dd className="text-ink">Stays in this browser</dd>
+            <dd className="text-ink">{take ? takeLabel(take) : "None yet"}</dd>
+            <dt className="text-ink-soft">Listed in</dt>
+            <dd className="text-ink">This workspace only</dd>
           </dl>
         </div>
       ) : null}
@@ -449,10 +626,16 @@ export function VoiceCloneDialog({
           </label>
 
           <p className="text-[11px] leading-relaxed text-ink-soft">
-            This deployment saves the clone&apos;s name, language and length on
-            this device; the recording itself is not uploaded. A cloned voice
-            can be assigned to an employee once voice cloning is enabled here.
+            The recording is sent to the voice service once and cloned into this
+            workspace, where it is billed as a premium voice and can be given to
+            any employee. It is never published to the public library.
           </p>
+
+          {error ? (
+            <p role="alert" className="text-xs text-destructive">
+              {error}
+            </p>
+          ) : null}
         </div>
       ) : null}
     </Modal>
