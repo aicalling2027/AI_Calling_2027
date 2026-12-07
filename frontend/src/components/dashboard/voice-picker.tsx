@@ -7,17 +7,16 @@
  * standard - each with its own rate and note.
  *
  * There are no cards here on purpose. A row carries everything a chooser needs
- * (catalogue code, speaker id, gender, what it is best for, the languages it
- * also speaks, a sample control and a rating) in about a third of the height,
- * so a whole catalogue can be compared without scrolling past decoration. The
- * code is the row's name everywhere on this screen; the speaker's own name is
- * a search alias only.
+ * (name, gender, what it is best for, the languages it also speaks, a sample
+ * control and a rating) in about a third of the height, so a whole catalogue
+ * can be compared without scrolling past decoration. The name the provider
+ * gives the voice is the row's name everywhere on this screen.
  *
- * Two sources feed the catalogue. `/api/voices` is merged over the bundle, so a
- * voice added on the server appears without a redeploy; the bundle paints first
- * and stays if the API is unreachable. Cloned voices live in this browser under
- * "My voices", and unnamed catalogue ids stay hidden unless this employee
- * already uses one - they carry no speaker, so they cannot be heard.
+ * `/api/voices` is the only source: the library is read from the speech
+ * provider when the page opens, so a voice published there appears without a
+ * redeploy. Nothing is bundled, because a bundled mirror would go stale and
+ * could name a voice the provider no longer offers. Cloned voices live in this
+ * browser under "My voices".
  */
 
 import * as React from "react";
@@ -46,14 +45,12 @@ import {
 import type { SaveOutcome } from "@/components/dashboard/workspace-store";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
-import { voices as marketingVoices, type VoiceSample } from "@/content/voices";
+import type { VoiceSample } from "@/content/voices";
 import {
   languageCodeOf,
-  languagesForVoice,
-  nameOfSlug,
   nativeName,
-  planForVoice,
-  tierOfVoice,
+  planOfSample,
+  tierOfSample,
   VOICE_LANGUAGES,
   VOICE_LANGUAGE_COUNT,
   VOICE_PLANS,
@@ -62,7 +59,7 @@ import {
   type VoicePlan,
   type VoiceTier,
 } from "@/content/voice-catalogue";
-import { VOICES, type Voice } from "@/content/workspace";
+import type { Voice } from "@/content/workspace";
 import { readClones, writeClones, type ClonedVoice } from "@/lib/cloned-voices";
 import { cn } from "@/lib/utils";
 
@@ -87,8 +84,8 @@ type VoiceRow = {
   voice: Voice;
   band: VoiceTier;
   plan: VoicePlan;
-  /** The provider's entry, from the live catalogue or the bundled mirror. */
-  sample: VoiceSample | undefined;
+  /** The provider's entry, as the library returned it. */
+  sample: VoiceSample;
   languages: VoiceLanguage[];
   gender: RowGender;
   personality: string;
@@ -109,12 +106,8 @@ const cloneDate = (value: string) => {
 
 const takeLength = (value: number) => `${(value / 1000).toFixed(1)}s`;
 
-/**
- * What a row prints: its catalogue code (PM-01, SD-07), never the speaker's
- * name. The name fallback only reaches a payload from an older backend.
- */
-const labelOf = (row: VoiceRow): string =>
-  row.voice.code ?? row.sample?.code ?? row.voice.name;
+/** What a row prints: the name the provider gives the voice. */
+const labelOf = (row: VoiceRow): string => row.voice.name;
 
 /**
  * Which language a row leads with: the one being filtered for when the voice
@@ -122,7 +115,7 @@ const labelOf = (row: VoiceRow): string =>
  */
 const primaryFor = (row: VoiceRow, language: string): VoiceLanguage | undefined =>
   row.languages.find((item) => item.code === language) ??
-  row.languages.find((item) => item.code === row.sample?.preview_language) ??
+  row.languages.find((item) => item.code === row.sample.preview_language) ??
   row.languages[0];
 
 /**
@@ -170,6 +163,7 @@ export function VoicePicker({
     text: string;
   } | null>(null);
   const [live, setLive] = React.useState<VoiceSample[] | null>(null);
+  const [failed, setFailed] = React.useState(false);
   const [clones, setClones] = React.useState<ClonedVoice[]>([]);
   const [cloning, setCloning] = React.useState(false);
   const [ratings, setRatings] = React.useState<Record<string, number>>({});
@@ -177,21 +171,19 @@ export function VoicePicker({
   const [playingId, setPlayingId] = React.useState<string | null>(null);
   const audioRef = React.useRef<HTMLAudioElement | null>(null);
 
-  // The bundled catalogue paints first; the live one refines it if the API
-  // answers. A missing API leaves the library one deploy old, not broken.
+  // The library is read once, live: there is no bundled copy to paint first,
+  // so an unreachable API is said out loud rather than papered over.
   React.useEffect(() => {
     let cancelled = false;
     void (async () => {
       try {
         const response = await fetch("/api/voices");
-        if (!response.ok) return;
+        if (!response.ok) throw new Error(`voices ${response.status}`);
         const payload: { items: VoiceSample[] | null } = await response.json();
-        if (cancelled || !Array.isArray(payload.items) || payload.items.length === 0) {
-          return;
-        }
-        setLive(payload.items);
+        if (!Array.isArray(payload.items)) throw new Error("empty library");
+        if (!cancelled) setLive(payload.items);
       } catch {
-        // Keep the bundled catalogue: it carries the same voices.
+        if (!cancelled) setFailed(true);
       }
     })();
     return () => {
@@ -226,62 +218,35 @@ export function VoicePicker({
   }, []);
 
   const rows = React.useMemo<VoiceRow[]>(() => {
-    const liveById = new Map((live ?? []).map((item) => [item.id, item]));
-    // The bundled mirror of the provider's profiles, so a row keeps its
-    // languages and sample text when the API is unreachable.
-    const bundledById = new Map(marketingVoices.catalog.map((item) => [item.id, item]));
-
-    const bundled = VOICES.map((voice) => ({
-      voice,
-      sample: voice.slug
-        ? (liveById.get(voice.slug) ?? bundledById.get(voice.slug))
-        : undefined,
+    return (live ?? []).map((sample) => ({
+      voice: {
+        id: sample.id,
+        slug: sample.id,
+        name: sample.name,
+        gender:
+          sample.gender === "female"
+            ? "Female"
+            : sample.gender === "male"
+              ? "Male"
+              : "Unspecified",
+        language: sample.languages.map((entry) => entry.label).join(", "),
+        tone: sample.personality,
+      } satisfies Voice,
+      band: tierOfSample(sample),
+      plan: planOfSample(sample),
+      sample,
+      languages: sample.languages,
+      gender:
+        sample.gender === "female"
+          ? ("female" as const)
+          : sample.gender === "male"
+            ? ("male" as const)
+            : ("unspecified" as const),
+      personality: sample.personality,
+      useCase: sample.use_case,
+      featured: sample.featured,
     }));
-
-    const known = new Set(
-      bundled.flatMap(({ voice }) => [voice.id, voice.slug]).filter(Boolean),
-    );
-    const extra = (live ?? [])
-      .filter((item) => !known.has(item.id))
-      .map((item) => ({
-        sample: item,
-        voice: {
-          id: item.id,
-          // A live id is a speaker name, so it can be previewed as well as stored.
-          slug: item.id,
-          name: item.name,
-          code: item.code,
-          gender:
-            item.gender === "female"
-              ? "Female"
-              : item.gender === "male"
-                ? "Male"
-                : "Unspecified",
-          language: item.languages.map((entry) => entry.label).join(", "),
-          tone: item.personality,
-        } satisfies Voice,
-      }));
-
-    return [...bundled, ...extra]
-      .filter(({ voice }) => voice.slug !== "" || voice.id === selectedId)
-      .map(({ voice, sample }) => ({
-        voice,
-        band: tierOfVoice(voice),
-        plan: planForVoice(voice),
-        sample,
-        languages: sample ? sample.languages : languagesForVoice(voice),
-        gender: sample
-          ? sample.gender
-          : voice.gender === "Female"
-            ? ("female" as const)
-            : voice.gender === "Male"
-              ? ("male" as const)
-              : ("unspecified" as const),
-        personality: sample?.personality ?? voice.tone,
-        useCase: sample?.use_case ?? "",
-        featured: sample?.featured ?? false,
-      }));
-  }, [live, selectedId]);
+  }, [live]);
 
   /** One predicate for both tabs, so "sales" also finds the voice filed under it. */
   const matches = React.useCallback(
@@ -299,21 +264,11 @@ export function VoicePicker({
         if (gender !== "all" && row.gender !== gender) return false;
 
         const haystack = [
-          labelOf(row),
           row.voice.name,
-          row.voice.slug,
           row.personality,
           row.useCase,
-          // The name a speaker goes by in each language, so "शुभ" finds Shubh.
-          row.languages
-            .map((item) =>
-              [
-                item.label,
-                nativeName(item.code),
-                nameOfSlug(row.voice.slug || row.voice.id, row.voice.name, item.code),
-              ].join(" "),
-            )
-            .join(" "),
+          // The language names, so "तमिल" finds the Tamil rows.
+          row.languages.map((item) => `${item.label} ${nativeName(item.code)}`).join(" "),
         ].join(" ");
         return matches(haystack);
       }),
@@ -357,7 +312,7 @@ export function VoicePicker({
   const spokenFor = (row: VoiceRow) =>
     language !== "all" && row.languages.some((item) => item.code === language)
       ? language
-      : (row.sample?.preview_language ?? row.languages[0]?.code ?? "en-IN");
+      : (row.sample.preview_language ?? row.languages[0]?.code ?? "en-IN");
 
   const stop = () => {
     audioRef.current?.pause();
@@ -384,20 +339,13 @@ export function VoicePicker({
     }
 
     stop();
-    if (!row.voice.slug) {
-      setNotice({
-        tone: "error",
-        text: `${labelOf(row)} has no speaker name on the server, so there is no sample to play.`,
-      });
-      return;
-    }
 
     const spoken = spokenFor(row);
     setLoadingId(row.voice.id);
 
     try {
       const response = await fetch(
-        `/api/voices/${row.voice.slug}/preview?language=${encodeURIComponent(spoken)}`,
+        `/api/voices/${encodeURIComponent(row.voice.id)}/preview?language=${encodeURIComponent(spoken)}`,
       );
       if (!response.ok) throw new Error(`preview ${response.status}`);
       const payload: { audio_base64?: string; encoding?: string } = await response.json();
@@ -478,8 +426,8 @@ export function VoicePicker({
           <h2 className="text-base font-semibold text-ink">Voice Library</h2>
           <p className="mt-0.5 max-w-xl text-xs leading-relaxed text-ink-soft">
             Pick the language first: the chips and the sample both follow it.
-            Every row is named by its catalogue code. Changing the voice does
-            not change the script.
+            Every row is named the way the speech provider names it. Changing
+            the voice does not change the script.
           </p>
         </div>
         <button
@@ -517,9 +465,23 @@ export function VoicePicker({
           ]}
         />
         <p className="text-[11px] text-ink-soft">
-          {live ? `Live catalogue · ${rows.length} voices` : "Curated catalogue"}
+          {live
+            ? `Live library · ${rows.length} voices`
+            : failed
+              ? "Voice library unavailable"
+              : "Reading the voice library…"}
         </p>
       </div>
+
+      {failed ? (
+        <p
+          role="status"
+          className="rounded-lg border border-line bg-cream/70 px-3 py-2 text-xs text-ink"
+        >
+          The voice library could not be read from the server. Reload the page
+          to try again. Nothing about this employee has changed.
+        </p>
+      ) : null}
 
       {tab === "all" ? (
         <>
@@ -604,7 +566,13 @@ export function VoicePicker({
               <span className="rounded bg-mist px-1.5 py-0.5 font-semibold text-ink-soft">
                 ₹{current.plan.rate}/min
               </span>
-              <VoiceId value={current.voice.slug || current.voice.id} />
+              <VoiceId value={current.voice.id} />
+            </p>
+          ) : selectedId ? (
+            <p className="flex items-center gap-1.5 text-[11px] text-ink-soft">
+              Selected:
+              <VoiceId value={selectedId} />
+              <span>· not offered by the library right now</span>
             </p>
           ) : null}
         </div>
@@ -615,7 +583,7 @@ export function VoicePicker({
             onChange={setQuery}
             placeholder={
               tab === "all"
-                ? "Search by code, name, language or use case"
+                ? "Search by name, language or use case"
                 : "Search your cloned voices"
             }
             className="sm:max-w-none"
@@ -846,11 +814,10 @@ export function VoicePicker({
 
       <p className="text-[11px] leading-relaxed text-ink-soft">
         Rates are billed per connected minute; a call that never connects is not
-        billed. Every voice above speaks all {VOICE_LANGUAGE_COUNT} languages
-        with the same one-line sample, so judge the speaker rather than the
-        words. Ratings stay in this browser. Unnamed catalogue voices appear
-        only when this employee already uses one, because they have no speaker
-        to synthesise a sample from.
+        billed. The library is read live from the speech provider, so a voice
+        published there appears here without a redeploy. Every voice above speaks
+        all {VOICE_LANGUAGE_COUNT} languages with the same one-line sample, so
+        judge the speaker rather than the words. Ratings stay in this browser.
       </p>
 
       {cloning ? (
@@ -951,7 +918,7 @@ function VoiceRowItem({
               title="Voice ID"
               className="shrink-0 font-mono text-[0.6rem] text-ink-soft/80"
             >
-              {row.voice.slug || row.voice.id}
+              {row.voice.id}
             </span>
             {row.gender === "unspecified" ? null : (
               <span

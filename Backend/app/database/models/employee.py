@@ -49,7 +49,10 @@ class Employee(Base, UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin):
     closing_instruction: Mapped[str | None] = mapped_column(Text)
 
     # -- Voice / model -----------------------------------------------------
-    voice: Mapped[str] = mapped_column(String(64), default="shubh", nullable=False)
+    # The id is the speech provider's own voice id, so the column holds an
+    # opaque string: a library voice is a UUID and a clone need not be. Empty
+    # means "not chosen yet", which the picker fills on the next save.
+    voice: Mapped[str] = mapped_column(String(64), default="", nullable=False)
     model: Mapped[str] = mapped_column(String(64), default=DEFAULT_MODEL, nullable=False)
     default_language: Mapped[str] = mapped_column(
         String(16), default=DEFAULT_LANGUAGE, nullable=False

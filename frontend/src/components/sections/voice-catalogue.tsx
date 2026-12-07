@@ -10,14 +10,10 @@ import { Rating } from "@/components/ui/rating";
 import type { VoiceSample } from "@/content/voices";
 import { voicesPage } from "@/content/marketing";
 import {
-  codeOf,
-  editionOf,
-  familyOf,
   languagesOf,
   nativeName,
   planOfSample,
   tierOfSample,
-  VOICE_MODELS,
   VOICE_PLANS,
   VOICE_TIER_ORDER,
   type VoiceTier,
@@ -28,9 +24,9 @@ import { cn } from "@/lib/utils";
 const RATINGS_KEY = "aotms.voice-ratings";
 
 /**
- * Cards painted before the visitor asks for more. The catalogue is several
- * hundred voices across two model families, so mounting all of them at once
- * costs more than the first screen can show.
+ * Cards painted before the visitor asks for more. The library is several
+ * hundred voices, so mounting all of them at once costs more than the first
+ * screen can show.
  */
 const PAGE_SIZE = 24;
 
@@ -47,15 +43,29 @@ const AVATAR_TINTS = [
   "bg-mist-deep text-ink",
 ];
 
+/** The letters on a card's avatar: the start of the voice's own name. */
+const initialsOf = (name: string) =>
+  name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((word) => word[0])
+    .join("")
+    .toUpperCase();
+
+/** Where the library is in its one read from the server. */
+type CatalogueStatus = "loading" | "ready" | "error";
+
 /** `"all"` is a filter value, not a tier, so the two live in one union. */
 type TierFilter = "all" | VoiceTier;
 
-export function VoiceCatalogue({ catalog }: { catalog: VoiceSample[] }) {
-  const [items, setItems] = useState(catalog);
+export function VoiceCatalogue() {
+  const [items, setItems] = useState<VoiceSample[]>([]);
+  const [status, setStatus] = useState<CatalogueStatus>("loading");
+  const [attempt, setAttempt] = useState(0);
   const [language, setLanguage] = useState("all");
   const [tier, setTier] = useState<TierFilter>("all");
   const [gender, setGender] = useState("all");
-  const [model, setModel] = useState("all");
   const [expanded, setExpanded] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [ratings, setRatings] = useState<Record<string, number>>({});
@@ -64,25 +74,27 @@ export function VoiceCatalogue({ catalog }: { catalog: VoiceSample[] }) {
   const [notice, setNotice] = useState<string | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
-  // The bundled catalogue paints first; the live one refines it if the API
-  // answers. A missing API leaves the page working, one deploy old.
+  // The library is read from the server, not bundled: the provider's list
+  // changes without a deploy, and an old copy would name voices that are gone.
   useEffect(() => {
     let cancelled = false;
     void (async () => {
       try {
         const response = await fetch("/api/voices");
-        if (!response.ok) return;
+        if (!response.ok) throw new Error(`voices ${response.status}`);
         const payload: { items: VoiceSample[] | null } = await response.json();
-        if (cancelled || !Array.isArray(payload.items) || payload.items.length === 0) return;
+        if (!Array.isArray(payload.items)) throw new Error("empty library");
+        if (cancelled) return;
         setItems(payload.items);
+        setStatus("ready");
       } catch {
-        // Keep the bundled catalogue: it carries the same voices.
+        if (!cancelled) setStatus("error");
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [attempt]);
 
   // Ratings are read after the first paint; reading during render would make
   // the server HTML and the first client render disagree.
@@ -140,14 +152,12 @@ export function VoiceCatalogue({ catalog }: { catalog: VoiceSample[] }) {
         }
         if (tier !== "all" && tierOfSample(voice) !== tier) return false;
         if (gender !== "all" && voice.gender !== gender) return false;
-        if (model !== "all" && (voice.model ?? "") !== model) return false;
         return true;
       }),
-    [items, language, tier, gender, model],
+    [items, language, tier, gender],
   );
 
-  const filtered =
-    language !== "all" || tier !== "all" || gender !== "all" || model !== "all";
+  const filtered = language !== "all" || tier !== "all" || gender !== "all";
 
   /** The cards actually mounted: one page, or all of them once asked. */
   const shown = expanded ? visible : visible.slice(0, PAGE_SIZE);
@@ -201,7 +211,7 @@ export function VoiceCatalogue({ catalog }: { catalog: VoiceSample[] }) {
     } catch {
       setPlayingId(null);
       setNotice(
-        `The ${codeOf(voice)} sample could not be played in ${nativeName(spoken)}. Try again in a moment, or pick another voice.`,
+        `The ${voice.name} sample could not be played in ${nativeName(spoken)}. Try again in a moment, or pick another voice.`,
       );
     } finally {
       setLoadingId(null);
@@ -212,7 +222,6 @@ export function VoiceCatalogue({ catalog }: { catalog: VoiceSample[] }) {
     setLanguage("all");
     setTier("all");
     setGender("all");
-    setModel("all");
     setExpanded(false);
   };
 
@@ -270,22 +279,6 @@ export function VoiceCatalogue({ catalog }: { catalog: VoiceSample[] }) {
             ))}
           </FilterRow>
 
-          <FilterRow label="Model">
-            <FilterChip active={model === "all"} onClick={() => filterBy(() => setModel("all"))}>
-              Both models
-            </FilterChip>
-            {VOICE_MODELS.map((value) => (
-              <FilterChip
-                key={value}
-                active={model === value}
-                onClick={() => filterBy(() => setModel(value))}
-                title={`Voices spoken by ${value}`}
-              >
-                {value}
-              </FilterChip>
-            ))}
-          </FilterRow>
-
           <FilterRow label="Gender">
             {[
               { value: "all", label: "All voices" },
@@ -323,13 +316,40 @@ export function VoiceCatalogue({ catalog }: { catalog: VoiceSample[] }) {
           </div>
         </div>
 
+        {status !== "ready" ? (
+          <div className="mt-6 rounded-2xl border border-dashed border-line bg-surface/60 px-5 py-10 text-center">
+            {status === "loading" ? (
+              <p className="inline-flex items-center gap-2 text-sm text-ink-soft">
+                <Loader2 className="size-4 animate-spin" aria-hidden />
+                Reading the voice library…
+              </p>
+            ) : (
+              <>
+                <p className="text-sm text-ink-soft">
+                  The voice library could not be read just now.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStatus("loading");
+                    setAttempt((value) => value + 1);
+                  }}
+                  className="mt-3 text-sm font-semibold text-cobalt transition-colors hover:text-cobalt-deep"
+                >
+                  Try again
+                </button>
+              </>
+            )}
+          </div>
+        ) : null}
+
+        {status === "ready" ? (
         <ul className="mt-6 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {shown.map((voice, index) => {
             const plan = planOfSample(voice);
             const premium = tierOfSample(voice) === "premium";
-            const family = familyOf(voice);
             const { primary, also } = languagesOf(voice, language);
-            const display = codeOf(voice);
+            const display = voice.name;
             // A voice the provider says nothing about gets no tagline rather
             // than a made-up one.
             const tagline = [voice.personality, voice.use_case]
@@ -357,7 +377,7 @@ export function VoiceCatalogue({ catalog }: { catalog: VoiceSample[] }) {
                         AVATAR_TINTS[index % AVATAR_TINTS.length],
                       )}
                     >
-                      {editionOf(voice)}
+                      {initialsOf(voice.name)}
                     </span>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-baseline gap-2">
@@ -368,11 +388,6 @@ export function VoiceCatalogue({ catalog }: { catalog: VoiceSample[] }) {
                       <div className="mt-0.5 flex items-center gap-2">
                         {tagline ? (
                           <p className="truncate text-xs text-ink-soft">{tagline}</p>
-                        ) : null}
-                        {family ? (
-                          <span className="ml-auto shrink-0 rounded-full bg-mist px-1.5 py-0.5 text-[0.58rem] font-semibold uppercase tracking-[0.1em] text-ink-soft">
-                            {family}
-                          </span>
                         ) : null}
                       </div>
                     </div>
@@ -528,6 +543,7 @@ export function VoiceCatalogue({ catalog }: { catalog: VoiceSample[] }) {
             );
           })}
         </ul>
+        ) : null}
 
         {shown.length < visible.length ? (
           <div className="mt-6 flex justify-center">
@@ -541,7 +557,7 @@ export function VoiceCatalogue({ catalog }: { catalog: VoiceSample[] }) {
           </div>
         ) : null}
 
-        {visible.length === 0 ? (
+        {status === "ready" && visible.length === 0 ? (
           <div className="mt-6 rounded-2xl border border-dashed border-line bg-surface/60 px-5 py-10 text-center">
             <p className="text-sm text-ink-soft">
               No voice matches those filters yet.
@@ -573,11 +589,11 @@ export function VoiceCatalogue({ catalog }: { catalog: VoiceSample[] }) {
                   ],
                 )}
               >
-                {editionOf(selected)}
+                {initialsOf(selected.name)}
               </span>
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-semibold text-ink">
-                  {codeOf(selected)}
+                  {selected.name}
                   <span className="ml-2 text-xs font-normal text-ink-soft">
                     {languagesOf(selected, language).primary.label}
                   </span>

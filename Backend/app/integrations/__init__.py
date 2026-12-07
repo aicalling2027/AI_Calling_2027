@@ -119,6 +119,78 @@ def request_json(
     )
 
 
+def request_bytes(
+    method: str,
+    url: str,
+    *,
+    provider: str,
+    headers: dict[str, str] | None = None,
+    params: dict[str, Any] | None = None,
+    json_body: dict[str, Any] | None = None,
+    timeout: float = DEFAULT_TIMEOUT,
+    retries: int = DEFAULT_RETRIES,
+) -> ProviderResponse:
+    """Perform a request whose success body is audio or another binary blob.
+
+    ``request_json`` decodes a body into a dictionary, which is the wrong shape
+    for text-to-speech: there the bytes *are* the answer. The failure path is
+    identical - same retries, same sanitised message - so callers treat both
+    helpers alike and only read ``data["content"]`` once ``ok`` is true.
+    """
+    started = time.perf_counter()
+    last_error: str = ""
+    last_status: int | None = None
+
+    for attempt in range(retries + 1):
+        try:
+            with httpx.Client(timeout=timeout, follow_redirects=True) as client:
+                response = client.request(
+                    method,
+                    url,
+                    headers=headers,
+                    params=params,
+                    json=json_body,
+                )
+            elapsed = int((time.perf_counter() - started) * 1000)
+
+            if response.status_code in RETRY_STATUS and attempt < retries:
+                last_status = response.status_code
+                last_error = _extract_error(response)
+                time.sleep(0.4 * (attempt + 1))
+                continue
+
+            if response.is_success:
+                return ProviderResponse(
+                    ok=True,
+                    data={
+                        "content": response.content,
+                        "content_type": response.headers.get("content-type", ""),
+                    },
+                    status_code=response.status_code,
+                    latency_ms=elapsed,
+                )
+
+            return ProviderResponse(
+                ok=False,
+                error=_extract_error(response),
+                status_code=response.status_code,
+                latency_ms=elapsed,
+            )
+        except httpx.TimeoutException:
+            last_error = f"{provider} timed out after {timeout:.0f}s."
+        except httpx.HTTPError as exc:
+            last_error = f"{provider} connection error: {exc}"
+
+        if attempt < retries:
+            time.sleep(0.4 * (attempt + 1))
+
+    elapsed = int((time.perf_counter() - started) * 1000)
+    logger.warning("provider_request_failed", provider=provider, error=last_error)
+    return ProviderResponse(
+        ok=False, error=last_error, status_code=last_status, latency_ms=elapsed
+    )
+
+
 def _as_dict(response: httpx.Response) -> dict[str, Any]:
     if not response.content:
         return {}

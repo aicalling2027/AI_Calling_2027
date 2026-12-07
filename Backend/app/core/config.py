@@ -86,6 +86,23 @@ class Settings(BaseSettings):
     celery_result_backend: str = "redis://localhost:6379/2"
     celery_task_always_eager: bool = True
 
+    # -- Cartesia (voice library and speech) -------------------------------
+    #: Pays for the voice library and every preview sample. A rejected key is a
+    #: configuration problem, so the API answers 503 rather than 502.
+    cartesia_api_key: str = ""
+    cartesia_base_url: str = "https://api.cartesia.ai"
+    #: Every request must carry this header; the API rejects one without it.
+    cartesia_version: str = "2026-08-14"
+    #: The speech model previews are synthesised with.
+    cartesia_tts_model: str = "sonic-3.6"
+    cartesia_timeout_seconds: int = 30
+    #: Voice written on an employee that arrives without one (a provider import).
+    #: Empty means "the first voice in the live library".
+    cartesia_default_voice_id: str = ""
+    #: How long the listed library is reused before it is fetched again. The
+    #: library changes when the provider publishes a voice, not per visitor.
+    cartesia_catalogue_ttl_seconds: int = 600
+
     # -- Sarvam AI ---------------------------------------------------------
     sarvam_api_key: str = ""
     sarvam_base_url: str = "https://api.sarvam.ai"
@@ -317,6 +334,7 @@ class Settings(BaseSettings):
     def masked(self) -> dict[str, str]:
         """Safe-to-log view of the credential-bearing settings."""
         keys = (
+            "cartesia_api_key",
             "sarvam_api_key",
             "vobiz_auth_token",
             "supabase_service_role_key",

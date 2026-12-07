@@ -18,7 +18,6 @@ from app.core.constants import (
     EMPLOYEE_TEMPLATES,
     SUPPORTED_LANGUAGES,
     SUPPORTED_MODELS,
-    SUPPORTED_VOICES,
     EmployeeStatus,
 )
 from app.core.exceptions import (
@@ -40,7 +39,7 @@ from app.database.models.employee import (
 from app.database.models.organization import Organization
 from app.database.models.training import EmployeeKnowledgeSource
 from app.integrations import sarvam, sarvam_agents
-from app.modules import audit, billing
+from app.modules import audit, billing, voices as voice_library
 from app.modules.common import as_dict, ensure_unique, scoped
 from app.schemas.employee import (
     CallingStatusOut,
@@ -848,7 +847,17 @@ def templates() -> list[EmployeeTemplateOut]:
 
 
 def voices() -> list[VoiceCatalogItem]:
-    return [VoiceCatalogItem(id=code, gender=gender) for code, gender in SUPPORTED_VOICES.items()]
+    """The voices an employee can be given, read from the live library.
+
+    The list is the provider's, not ours, so it is not copied into a constant:
+    a voice added there today is selectable here without a deploy. A provider
+    that cannot answer raises through, which is the honest result - an empty
+    library would read as "there are no voices".
+    """
+    return [
+        VoiceCatalogItem(id=voice.id, gender=voice.gender)
+        for voice in voice_library.catalog()
+    ]
 
 
 def languages() -> list[LanguageCatalogItem]:
@@ -1357,10 +1366,17 @@ def _free_name(base: str, taken: set[str]) -> str:
 
 
 def _default_voice() -> str:
-    speaker = (settings.sarvam_default_speaker or "").strip()
-    # The fallback has to be a member of SUPPORTED_VOICES, otherwise the row is
-    # written with a speaker the schema would reject on the next edit.
-    return speaker if speaker in SUPPORTED_VOICES else "shubh"
+    """The voice written on an imported agent, which arrives without one.
+
+    ``CARTESIA_DEFAULT_VOICE_ID`` wins when it is set; otherwise the first voice
+    the live library lists is used. An unreachable provider leaves the field
+    empty rather than failing the import: the row is still useful and the
+    workspace can pick a voice afterwards.
+    """
+    try:
+        return voice_library.default_voice_id()
+    except (ProviderError, ProviderNotConfiguredError):
+        return ""
 
 
 def _assert_name_is_free(

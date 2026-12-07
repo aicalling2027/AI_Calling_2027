@@ -6,7 +6,7 @@ from datetime import datetime
 
 from pydantic import Field, field_validator
 
-from app.core.constants import SUPPORTED_LANGUAGES, SUPPORTED_MODELS, SUPPORTED_VOICES, EmployeeStatus
+from app.core.constants import SUPPORTED_LANGUAGES, SUPPORTED_MODELS, EmployeeStatus
 from app.schemas.common import APIModel, ORMModel
 
 
@@ -94,7 +94,7 @@ class EmployeeBase(APIModel):
     response_style: str | None = None
     closing_instruction: str | None = None
 
-    voice: str = "shubh"
+    voice: str = ""
     model: str = "sarvam-m"
     default_language: str = "en-IN"
     temperature: float = Field(default=0.6, ge=0.0, le=1.5)
@@ -105,9 +105,17 @@ class EmployeeBase(APIModel):
     @field_validator("voice")
     @classmethod
     def _known_voice(cls, value: str) -> str:
-        if value not in SUPPORTED_VOICES:
-            raise ValueError(f"unsupported voice '{value}'; allowed: {sorted(SUPPORTED_VOICES)}")
-        return value
+        """A voice is a provider id, so only its shape can be checked.
+
+        The library is listed live from the speech provider, which means the set
+        of valid ids is not knowable at build time - and an id a row already
+        carries must keep working. Empty is allowed: it means the picker has not
+        filled one in yet.
+        """
+        cleaned = (value or "").strip()
+        if len(cleaned) > 64:
+            raise ValueError("voice ids are at most 64 characters")
+        return cleaned
 
     @field_validator("model")
     @classmethod
@@ -160,9 +168,12 @@ class EmployeeUpdate(APIModel):
     @field_validator("voice")
     @classmethod
     def _known_voice(cls, value: str | None) -> str | None:
-        if value is not None and value not in SUPPORTED_VOICES:
-            raise ValueError(f"unsupported voice '{value}'")
-        return value
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if len(cleaned) > 64:
+            raise ValueError("voice ids are at most 64 characters")
+        return cleaned
 
     @field_validator("model")
     @classmethod

@@ -4,7 +4,6 @@ import { CtaBand } from "@/components/sections/cta-band";
 import { FaqSection } from "@/components/sections/faq";
 import { PageHero } from "@/components/sections/page-hero";
 import { VoiceCatalogue } from "@/components/sections/voice-catalogue";
-import { voices } from "@/content/voices";
 import { voicesPage } from "@/content/marketing";
 import { VOICE_PLANS, VOICE_TIER_ORDER } from "@/content/voice-catalogue";
 
@@ -31,7 +30,7 @@ export default function VoicesPage() {
         aside={<RatePanel />}
       />
 
-      <VoiceCatalogue catalog={voices.catalog} />
+      <VoiceCatalogue />
 
       <FaqSection
         title="Voice questions."
