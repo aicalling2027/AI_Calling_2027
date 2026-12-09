@@ -5,7 +5,7 @@
     "frontend"
   ],
   "scripts": {
-    "dev": "case \"$NEXT_PUBLIC_SUPABASE_URL\" in *your-project-ref*) unset NEXT_PUBLIC_SUPABASE_URL ;; esac; exec ./node_modules/.bin/tsx server.ts",
+    "dev": "tsx server.ts",
     "build": "case \"$NEXT_PUBLIC_SUPABASE_URL\" in *your-project-ref*) unset NEXT_PUBLIC_SUPABASE_URL ;; esac; npm run build --workspace=frontend",
     "start": "case \"$NEXT_PUBLIC_SUPABASE_URL\" in *your-project-ref*) unset NEXT_PUBLIC_SUPABASE_URL ;; esac; NODE_ENV=production exec node server.ts",
     "lint": "npm run lint --workspace=frontend"
