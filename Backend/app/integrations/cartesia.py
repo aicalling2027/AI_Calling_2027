@@ -1,4 +1,4 @@
-"""Cartesia adapter: the voice library, and one short line of speech.
+"""Cartesia adapter: the voice library, its accents, and one short line of speech.
 
 The product no longer ships a speaker table of its own. Every voice an employee
 can be given is a Cartesia voice, listed from ``GET /voices`` and synthesised
@@ -154,6 +154,49 @@ def all_voices() -> ProviderResponse:
     return ProviderResponse(ok=True, data={"items": voices}, latency_ms=0)
 
 
+def accents(
+    *,
+    language: str | None = None,
+    locale: str | None = None,
+    localizable: bool | None = None,
+) -> ProviderResponse:
+    """The accent catalogue: every accent a voice can be listed with.
+
+    One request, no pagination - an accent belongs to a language, not to the
+    account, so the list is a few dozen entries that change about as often as
+    the languages do. ``is_localizable`` marks the ones the provider can
+    re-record a voice into, which is a different thing from a voice being a
+    native of that accent.
+    """
+    if not configured():
+        return ProviderResponse(
+            ok=False,
+            error="Cartesia is not configured on this deployment.",
+            status_code=None,
+        )
+
+    params: dict[str, Any] = {}
+    if language:
+        params["language"] = language
+    if locale:
+        params["locale"] = locale
+    if localizable is not None:
+        params["is_localizable"] = "true" if localizable else "false"
+
+    return request_json(
+        "GET",
+        _url("/accents"),
+        provider=PROVIDER,
+        headers=_headers(),
+        params=params or None,
+        # This read sits on the library's path, where it only supplies the name
+        # printed under a voice. One attempt with a short leash: a picker must
+        # never wait a minute for a caption it can live without.
+        timeout=min(float(settings.cartesia_timeout_seconds), 8.0),
+        retries=0,
+    )
+
+
 def clone_voice(
     *,
     name: str,
@@ -161,12 +204,19 @@ def clone_voice(
     clip: bytes,
     filename: str,
     content_type: str,
+    tagline: str = "",
+    accent: str = "",
 ) -> ProviderResponse:
     """Create a voice in this workspace from one recorded clip.
 
     ``language`` is an ISO 639-1 code (see :func:`iso_language`) and ``access``
     is pinned to ``private``: an imported voice belongs to the workspace that
     recorded it, never to the public library other tenants read.
+
+    ``tagline`` and ``accent`` are the two optional labels the provider accepts
+    beside the clip. An accent is only accepted when it belongs to the voice's
+    own language, and the provider keeps it as metadata - it is a prerequisite
+    for localising the voice later, not something the listing echoes back.
 
     Never retried. A clone is not idempotent - a second attempt after a slow
     response would create a second copy of the same voice with a new id, which
@@ -179,12 +229,18 @@ def clone_voice(
             status_code=None,
         )
 
+    form: dict[str, Any] = {"name": name, "language": language, "access": "private"}
+    if tagline:
+        form["tagline"] = tagline
+    if accent:
+        form["accent"] = accent
+
     return request_json(
         "POST",
         _url("/voices/clone"),
         provider=PROVIDER,
         headers=_headers(json_content=False),
-        data={"name": name, "language": language, "access": "private"},
+        data=form,
         files={"clip": (filename, clip, content_type)},
         # One upload and one model run: more room than a listing, still bounded.
         timeout=float(settings.cartesia_timeout_seconds) * 2,

@@ -8,6 +8,22 @@
  * module.
  */
 
+/** One accent a voice is listed with, as the provider states it. */
+export type VoiceAccent = {
+  /** The provider's accent id, such as `telangana`. */
+  id: string;
+  /**
+   * The provider's display name for the accent (`Telangana`), resolved from its
+   * accent catalogue. Empty when that catalogue could not be read, so a row
+   * prints the locale rather than inventing a word.
+   */
+  name: string;
+  /** The locale the accent belongs to, such as `te-IN`. */
+  locale: string;
+  /** True when the provider says the voice is a native of this accent. */
+  native: boolean;
+};
+
 /** One entry of `GET /api/v1/voices` - the live voice library. */
 export type VoiceSample = {
   /** The provider's own voice id. It is also what an employee row stores. */
@@ -26,6 +42,8 @@ export type VoiceSample = {
    * rate pays for.
    */
   native_languages?: string[];
+  /** The accents the provider lists this voice with, and where it is native. */
+  accents?: VoiceAccent[];
   preview_language: string;
   /** The exact line the preview endpoint synthesises. */
   sample_text: string;

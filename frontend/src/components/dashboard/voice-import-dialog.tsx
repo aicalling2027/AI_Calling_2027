@@ -71,6 +71,14 @@ type Take = {
   durationMs?: number;
 };
 
+/**
+ * One accent the service will file a clone under.
+ *
+ * Only `id` is sent back; `name` is what the choice was printed with, so the
+ * form can name the same accent in its summary.
+ */
+type AccentOption = { id: string; name: string };
+
 const seconds = (value: number) => `${(value / 1000).toFixed(1)}s`;
 
 /** `audio/webm;codecs=opus` -> `audio/webm`. */
@@ -104,6 +112,9 @@ export function VoiceImportDialog({
   const [take, setTake] = React.useState<Take | null>(null);
   const [takeUrl, setTakeUrl] = React.useState<string | null>(null);
   const [name, setName] = React.useState("");
+  const [tagline, setTagline] = React.useState("");
+  const [accent, setAccent] = React.useState("");
+  const [accents, setAccents] = React.useState<AccentOption[]>([]);
   const [consent, setConsent] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
@@ -156,6 +167,53 @@ export function VoiceImportDialog({
     },
     [release],
   );
+
+  // The accents on offer belong to one language, so they are asked for again
+  // whenever it changes: a stale list would offer a pairing the service
+  // refuses. Nothing is shown until an answer arrives, and an unavailable list
+  // simply leaves the choice out - the label is optional.
+  React.useEffect(() => {
+    const controller = new AbortController();
+
+    void (async () => {
+      try {
+        const response = await fetch(
+          `/api/voices/accents?language=${encodeURIComponent(language)}`,
+          { cache: "no-store", signal: controller.signal },
+        );
+        const payload = (await response.json().catch(() => null)) as
+          | { accents?: unknown }
+          | null;
+        if (!response.ok || !Array.isArray(payload?.accents)) {
+          if (!controller.signal.aborted) setAccents([]);
+          return;
+        }
+
+        const options = payload.accents.flatMap((item) => {
+          if (!item || typeof item !== "object") return [];
+          const entry = item as { id?: unknown; name?: unknown; locale?: unknown };
+          if (typeof entry.id !== "string" || !entry.id) return [];
+          // The provider's display name, when it has one; a locale still says
+          // where the accent is from, which is more than the id does.
+          const label = [entry.name, entry.locale, entry.id].find(
+            (value): value is string => typeof value === "string" && value !== "",
+          );
+          return [{ id: entry.id, name: label ?? entry.id }];
+        });
+
+        setAccents(options);
+        // A choice the new list does not offer would otherwise sit hidden in
+        // the form and be submitted with a language change it never had.
+        setAccent((chosen) =>
+          chosen && !options.some((item) => item.id === chosen) ? "" : chosen,
+        );
+      } catch {
+        if (!controller.signal.aborted) setAccents([]);
+      }
+    })();
+
+    return () => controller.abort();
+  }, [language]);
 
   const startRecording = async () => {
     setError(null);
@@ -296,6 +354,10 @@ export function VoiceImportDialog({
     );
     form.append("name", name.trim());
     form.append("language", language);
+    // The optional labels travel only when they are set: an empty tagline sent
+    // anyway would still be stored as a caption nobody wrote.
+    if (tagline.trim()) form.append("tagline", tagline.trim());
+    if (accent) form.append("accent", accent);
 
     try {
       const response = await fetch("/api/voices", { method: "POST", body: form });
@@ -441,7 +503,12 @@ export function VoiceImportDialog({
             <SelectInput
               id="import-language"
               value={language}
-              onChange={(event) => setLanguage(event.target.value)}
+              onChange={(event) => {
+                setLanguage(event.target.value);
+                // Accents are per language: keeping one chosen here would
+                // submit a pairing the service has already ruled out.
+                setAccent("");
+              }}
             >
               {VOICE_LANGUAGES.map((item) => (
                 <option key={item.code} value={item.code}>
@@ -596,6 +663,41 @@ export function VoiceImportDialog({
             />
           </Field>
 
+          <Field
+            label="Tone (optional)"
+            htmlFor="import-tagline"
+            hint="A few words about the voice, up to 32 characters. The library prints this under the name, and its first word becomes the voice's Mood."
+          >
+            <TextInput
+              id="import-tagline"
+              value={tagline}
+              maxLength={32}
+              placeholder="e.g. Calm and unhurried"
+              onChange={(event) => setTagline(event.target.value)}
+            />
+          </Field>
+
+          {accents.length ? (
+            <Field
+              label="Accent (optional)"
+              htmlFor="import-accent"
+              hint="Where the speaker's accent is from. The voice service needs it before this voice can be recorded in another accent later."
+            >
+              <SelectInput
+                id="import-accent"
+                value={accent}
+                onChange={(event) => setAccent(event.target.value)}
+              >
+                <option value="">Not stated</option>
+                {accents.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name}
+                  </option>
+                ))}
+              </SelectInput>
+            </Field>
+          ) : null}
+
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded-lg border border-line bg-surface p-3 text-xs">
             <dt className="text-ink-soft">Language</dt>
             <dd className="text-ink">
@@ -604,6 +706,20 @@ export function VoiceImportDialog({
             </dd>
             <dt className="text-ink-soft">Recording</dt>
             <dd className="text-ink">{take ? takeLabel(take) : "None yet"}</dd>
+            {accent ? (
+              <>
+                <dt className="text-ink-soft">Accent</dt>
+                <dd className="text-ink">
+                  {accents.find((item) => item.id === accent)?.name ?? accent}
+                </dd>
+              </>
+            ) : null}
+            {tagline.trim() ? (
+              <>
+                <dt className="text-ink-soft">Tone</dt>
+                <dd className="text-ink">{tagline.trim()}</dd>
+              </>
+            ) : null}
             <dt className="text-ink-soft">Listed in</dt>
             <dd className="text-ink">This workspace only</dd>
           </dl>

@@ -18,6 +18,13 @@ Premium is not a list kept here. A voice is premium when the provider says the
 workspace owns it, or when it speaks one of this product's calling languages as
 a native. The rest of the library is native in one language and styled into the
 others, which is the difference the two rates pay for.
+
+An accent is the other half of that statement: the provider lists each voice
+with the accents it speaks and flags the ones it is a native of. Those ids are
+resolved against the provider's accent catalogue (``GET /accents``) so a row
+can print ``Telangana`` instead of ``telangana``. The catalogue is decoration
+on a card, so failing to read it never fails the library - the row simply
+prints the locale.
 """
 
 from __future__ import annotations
@@ -26,7 +33,7 @@ import re
 import threading
 import time
 from collections import OrderedDict
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 
 from app.core.config import settings
 from app.core.constants import (
@@ -46,6 +53,8 @@ from app.core.exceptions import (
 )
 from app.integrations import cartesia
 from app.schemas.voice import (
+    AccentOut,
+    VoiceAccent,
     VoiceGreeting,
     VoiceGreetingLine,
     VoiceLanguage,
@@ -99,8 +108,16 @@ _FORMAT_TYPES: dict[str, str] = {
     "webm": "audio/webm",
 }
 
+#: Accents belong to languages rather than to the account, so they change about
+#: as often as the languages do. A day of reuse costs nothing and keeps the
+#: library read from reaching for a second endpoint every few minutes.
+_ACCENTS_TTL_SECONDS = 24 * 60 * 60
+
 _catalogue: tuple[float, list[VoiceOut]] | None = None
 _catalogue_lock = threading.Lock()
+
+_accents: tuple[float, list[AccentOut]] | None = None
+_accents_lock = threading.Lock()
 
 _cache: dict[tuple[str, str], tuple[float, VoicePreview]] = {}
 _cache_lock = threading.Lock()
@@ -132,6 +149,139 @@ def _text(value: object, *, limit: int = 160) -> str:
     return cleaned[:limit]
 
 
+def _to_accent(item: object) -> AccentOut | None:
+    """Map one catalogue entry, or drop it when it names no accent."""
+    if not isinstance(item, dict):
+        return None
+    accent_id = _text(item.get("id"), limit=64)
+    if not accent_id:
+        return None
+    return AccentOut(
+        id=accent_id,
+        # The id is the provider's own name for the accent only when it
+        # publishes no display name; it is still a true value, just unfriendly.
+        name=_text(item.get("name"), limit=80) or accent_id,
+        language=_text(item.get("language"), limit=16),
+        locale=_text(item.get("locale"), limit=16),
+        is_locale_default=bool(item.get("is_locale_default")),
+        is_localizable=bool(item.get("is_localizable")),
+    )
+
+
+def accents(
+    *,
+    language: str | None = None,
+    locale: str | None = None,
+    localizable: bool | None = None,
+) -> list[AccentOut]:
+    """The provider's accent catalogue, filtered to one language or locale.
+
+    ``language`` takes either form this product uses - ``te`` or ``te-IN`` -
+    because a caller may be holding the code the speech endpoint takes or the
+    tag an employee stores. The whole catalogue is read once and filtered here,
+    so one cached list serves every filter a picker asks for.
+    """
+    global _accents
+
+    if not cartesia.configured():
+        raise ProviderNotConfiguredError(
+            "The voice library is not configured on this deployment.",
+            details={"provider": "voice"},
+        )
+
+    now = time.monotonic()
+    with _accents_lock:
+        cached = _accents
+    if not cached or cached[0] <= now:
+        result = cartesia.accents()
+        cartesia.raise_for_failure(result, action="read the accent catalogue")
+        items = result.data.get("accents")
+        listed = [
+            accent
+            for accent in (
+                _to_accent(item) for item in (items if isinstance(items, list) else [])
+            )
+            if accent is not None
+        ]
+        if not listed:
+            raise ProviderError(
+                "The voice service returned no accents.",
+                details={"provider": "voice", "status_code": result.status_code},
+            )
+        with _accents_lock:
+            _accents = (now + _ACCENTS_TTL_SECONDS, listed)
+            cached = _accents
+
+    wanted = cached[1]
+    code = (language or "").strip()
+    if code:
+        # ``te-IN`` is a locale, ``te`` a language: match whichever was given.
+        if "-" in code:
+            wanted = [
+                accent for accent in wanted if accent.locale.casefold() == code.casefold()
+            ]
+        else:
+            wanted = [
+                accent for accent in wanted if accent.language.casefold() == code.casefold()
+            ]
+    exact = (locale or "").strip()
+    if exact:
+        wanted = [
+            accent for accent in wanted if accent.locale.casefold() == exact.casefold()
+        ]
+    if localizable is not None:
+        # Different question from nativeness: this is what the provider can
+        # re-record a voice into, not what a voice already speaks natively.
+        wanted = [accent for accent in wanted if accent.is_localizable is localizable]
+    return wanted
+
+
+def _accent_labels() -> dict[str, str]:
+    """Accent id -> the provider's name for it, best effort.
+
+    A name is a caption on a row; trading the whole library for one would be a
+    bad bargain. A catalogue that cannot be read degrades to no names, and the
+    row prints the locale it already carries.
+    """
+    try:
+        return {accent.id: accent.name for accent in accents() if accent.name}
+    except (ProviderError, ProviderNotConfiguredError):
+        return {}
+
+
+def _cached_accent_labels() -> dict[str, str]:
+    """The same names, from memory only - never a provider call."""
+    with _accents_lock:
+        cached = _accents
+    if not cached:
+        return {}
+    return {accent.id: accent.name for accent in cached[1] if accent.name}
+
+
+def _voice_accents(
+    item: dict[str, object], labels: Mapping[str, str]
+) -> list[VoiceAccent]:
+    """The accents one voice is listed with, named when a name is known."""
+    stated = item.get("accents")
+    listed: list[VoiceAccent] = []
+    for entry in stated if isinstance(stated, list) else []:
+        if not isinstance(entry, dict):
+            continue
+        accent_id = _text(entry.get("accent") or entry.get("id"), limit=64)
+        accent_locale = _text(entry.get("locale"), limit=16)
+        if not accent_id and not accent_locale:
+            continue
+        listed.append(
+            VoiceAccent(
+                id=accent_id,
+                name=labels.get(accent_id, ""),
+                locale=accent_locale,
+                native=bool(entry.get("is_native")),
+            )
+        )
+    return listed
+
+
 def _native_locales(item: dict[str, object]) -> list[str]:
     """The languages this voice speaks as a native, in the order we offer them.
 
@@ -147,8 +297,17 @@ def _native_locales(item: dict[str, object]) -> list[str]:
     return [code for code in SPEECH_LANGUAGES if code in stated]
 
 
-def _to_voice(item: dict[str, object]) -> VoiceOut | None:
-    """Map one provider entry, or drop it when it is not a usable voice."""
+def _to_voice(
+    item: dict[str, object], labels: Mapping[str, str] | None = None
+) -> VoiceOut | None:
+    """Map one provider entry, or drop it when it is not a usable voice.
+
+    ``labels`` is passed in by the listing, which has just read the accent
+    catalogue. Called on its own - an import mapping the voice it just created -
+    it falls back to whatever names are already in memory and never reaches for
+    the network a second time.
+    """
+    names = _cached_accent_labels() if labels is None else labels
     voice_id = str(item.get("id") or "").strip()
     name = _text(item.get("name"), limit=80)
     # An archived voice is retired: it is not offered to a new employee, and
@@ -171,6 +330,7 @@ def _to_voice(item: dict[str, object]) -> VoiceOut | None:
         use_case=_text(item.get("description")),
         languages=_languages(),
         native_languages=native,
+        accents=_voice_accents(item, names),
         preview_language=lead,
         sample_text=PREVIEW_LINES[lead],
         featured=False,
@@ -188,13 +348,15 @@ def _to_voice(item: dict[str, object]) -> VoiceOut | None:
     )
 
 
-def _to_catalogue(items: Iterable[object]) -> list[VoiceOut]:
+def _to_catalogue(
+    items: Iterable[object], labels: Mapping[str, str] | None = None
+) -> list[VoiceOut]:
     voices: list[VoiceOut] = []
     seen: set[str] = set()
     for item in items:
         if not isinstance(item, dict):
             continue
-        voice = _to_voice(item)
+        voice = _to_voice(item, labels)
         if voice is None or voice.id in seen:
             continue
         seen.add(voice.id)
@@ -229,7 +391,12 @@ def catalog() -> list[VoiceOut]:
     cartesia.raise_for_failure(result, action="read the voice library")
 
     items = result.data.get("items")
-    voices = _to_catalogue(items if isinstance(items, list) else [])
+    voices = _to_catalogue(
+        items if isinstance(items, list) else [],
+        # Read once for the whole page rather than per voice: the accent
+        # catalogue is a second call, and a thousand of them is not a listing.
+        _accent_labels(),
+    )
     if not voices:
         raise ProviderError(
             "The voice service returned no usable voices.",
@@ -381,6 +548,30 @@ def _clip_format(filename: str, content_type: str) -> str:
     )
 
 
+def _clip_accent(value: str, language: str) -> str:
+    """The accent id an import is filed under, or "" when none was given.
+
+    The provider only accepts an accent that belongs to the voice's own
+    language, and which ones those are is the accent catalogue's business, not
+    ours. Checking here means a wrong pairing is refused before the upload
+    instead of after it, and the refusal names the accents that would work.
+    """
+    accent_id = _text(value, limit=64).casefold()
+    if not accent_id:
+        return ""
+
+    offered = accents(language=language)
+    if all(accent.id.casefold() != accent_id for accent in offered):
+        raise ValidationError(
+            f"'{accent_id}' is not an accent of {language}.",
+            details={
+                "language": language,
+                "accents": [accent.id for accent in offered],
+            },
+        )
+    return accent_id
+
+
 def import_voice(
     *,
     name: str,
@@ -388,6 +579,8 @@ def import_voice(
     clip: bytes,
     filename: str,
     content_type: str,
+    tagline: str = "",
+    accent: str = "",
 ) -> VoiceOut:
     """Create a voice in this workspace's own library from one recorded clip.
 
@@ -395,8 +588,14 @@ def import_voice(
     into the workspace as a private voice and listed from then on like any
     other, at the premium rate. Everything that can be judged here - a missing
     name, an empty or oversized clip, a format or language the provider does
-    not take - is refused before the upload, so a rejected import never spends
-    a provider call or a minute of someone's audio on the wire.
+    not take, an accent that does not belong to that language - is refused
+    before the upload, so a rejected import never spends a provider call or a
+    minute of someone's audio on the wire.
+
+    ``tagline`` and ``accent`` are the optional labels the provider stores beside
+    the voice. Neither is echoed back into the returned card: the provider does
+    not repeat them, and inventing a caption it never stated would put something
+    on the row that the next listing removes again.
     """
     if not cartesia.configured():
         raise ProviderNotConfiguredError(
@@ -417,6 +616,7 @@ def import_voice(
 
     chosen = _clip_language(language)
     container = _clip_format(filename, content_type)
+    chosen_accent = _clip_accent(accent, chosen)
 
     result = cartesia.clone_voice(
         name=clean_name,
@@ -424,6 +624,10 @@ def import_voice(
         clip=clip,
         filename=f"clip.{container}",
         content_type=_FORMAT_TYPES[container],
+        # The provider caps a tagline at 32 characters; ours is the same field
+        # the card prints, so it is cut to fit rather than refused.
+        tagline=_text(tagline, limit=32),
+        accent=chosen_accent,
     )
     cartesia.raise_for_failure(
         result,

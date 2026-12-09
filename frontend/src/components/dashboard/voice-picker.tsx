@@ -43,7 +43,7 @@ import {
 } from "@/components/dashboard/ui/kit";
 import type { SaveOutcome } from "@/components/dashboard/workspace-store";
 import { buttonVariants } from "@/components/ui/button";
-import type { VoiceSample } from "@/content/voices";
+import type { VoiceAccent, VoiceSample } from "@/content/voices";
 import {
   languageCodeOf,
   nativeName,
@@ -101,6 +101,26 @@ const primaryFor = (row: VoiceRow, language: string): VoiceLanguage | undefined 
  * voice added to the catalogue lands in a mood the moment it is published.
  */
 const moodOf = (personality: string) => personality.trim().split(/\s+/)[0] ?? "";
+
+/**
+ * The accent a row prints: the one it speaks its leading language in, or - for
+ * a voice styled into that language - the accent it is actually native in.
+ *
+ * Every voice is offered in every language, so the accent is what separates one
+ * Telugu voice from another, and "native Telugu" on a row being judged for
+ * Hindi is exactly what a chooser needs to know before assigning it.
+ */
+const accentFor = (row: VoiceRow, code: string | undefined): VoiceAccent | undefined => {
+  const listed = row.sample.accents ?? [];
+  return (
+    listed.find((item) => item.locale === code) ??
+    listed.find((item) => item.native) ??
+    listed[0]
+  );
+};
+
+/** What a row prints for an accent: the provider's name, or else its locale. */
+const accentLabelOf = (accent: VoiceAccent): string => accent.name || accent.locale;
 
 const GENDER_CHIP: Record<Exclude<RowGender, "unspecified">, string> = {
   female: "bg-tangerine-tint text-tangerine-ink",
@@ -807,7 +827,10 @@ export function VoicePicker({
         billed. The library is read live from the speech provider, so a voice
         published there appears here without a redeploy. Every voice above speaks
         all {VOICE_LANGUAGE_COUNT} languages with the same one-line sample, so
-        judge the speaker rather than the words. Ratings stay in this browser.
+        judge the speaker rather than the words. The accent under each name is
+        the one the provider lists for that voice, and “Native speaker” means the
+        provider vouches that it really speaks that way. Ratings stay in this
+        browser.
       </p>
 
       {importing ? (
@@ -850,6 +873,7 @@ function VoiceRowItem({
   onRate: (value: number) => void;
 }) {
   const primary = primaryFor(row, language);
+  const accent = accentFor(row, primary?.code);
   const display = labelOf(row);
   const headline = row.useCase
     ? `Best for ${row.useCase.toLowerCase()}`
@@ -926,9 +950,20 @@ function VoiceRowItem({
           </span>
 
           <span className="mt-1 flex flex-wrap items-center gap-1">
-            {language !== "all" && primary ? (
+            {accent ? (
+              <span className="rounded bg-tangerine-tint px-1.5 py-px text-[0.58rem] font-medium text-tangerine-ink">
+                {accentLabelOf(accent)} accent
+              </span>
+            ) : language !== "all" && primary ? (
+              // A voice the provider lists no accent for still leads with the
+              // language it is being judged in.
               <span className="rounded bg-tangerine-tint px-1.5 py-px text-[0.58rem] font-medium text-tangerine-ink">
                 Great {nativeName(primary.code)}
+              </span>
+            ) : null}
+            {accent?.native ? (
+              <span className="rounded bg-cobalt-tint px-1.5 py-px text-[0.58rem] font-semibold text-cobalt-deep">
+                Native speaker
               </span>
             ) : null}
             {row.personality ? (
