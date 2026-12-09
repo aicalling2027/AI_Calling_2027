@@ -268,8 +268,10 @@ export function Hero() {
   const inputAudioCtxRef = React.useRef<AudioContext | null>(null);
   const micStreamRef = React.useRef<MediaStream | null>(null);
   const micSourceRef = React.useRef<MediaStreamAudioSourceNode | null>(null);
+  const workletNodeRef = React.useRef<AudioWorkletNode | null>(null);
   const processorRef = React.useRef<ScriptProcessorNode | null>(null);
   const zeroGainRef = React.useRef<GainNode | null>(null);
+  const fallbackIntroAudioRef = React.useRef<HTMLAudioElement | null>(null);
   const lastVoiceActivityTsRef = React.useRef(0);
   const wsRef = React.useRef<WebSocket | null>(null);
 
@@ -421,6 +423,15 @@ export function Hero() {
 
   const stopOutputBuffers = React.useCallback(() => {
     stopOutputMonitor();
+    if (fallbackIntroAudioRef.current) {
+      try {
+        fallbackIntroAudioRef.current.pause();
+        fallbackIntroAudioRef.current.src = "";
+      } catch {
+        // ignore
+      }
+      fallbackIntroAudioRef.current = null;
+    }
     activeSourcesRef.current.forEach((node) => {
       try {
         node.onended = null;
@@ -439,6 +450,15 @@ export function Hero() {
   const teardownLiveSession = React.useCallback(() => {
     stopOutputBuffers();
 
+    if (workletNodeRef.current) {
+      workletNodeRef.current.port.onmessage = null;
+      try {
+        workletNodeRef.current.disconnect();
+      } catch {
+        // ignore
+      }
+      workletNodeRef.current = null;
+    }
     if (processorRef.current) {
       processorRef.current.onaudioprocess = null;
       try {
@@ -573,12 +593,43 @@ export function Hero() {
       suppressAiAudioRef.current = false;
       setVoiceError(null);
 
-      const graph = getOrCreateOutputGraph();
-      if (!graph) return false;
-
       try {
         const payload = await fetchIntroAudio(lang);
         if (callActiveRef.current) return false;
+
+        // Before the first user gesture on the page, avoid calling AudioContext() / resume()
+        // so Chrome doesn't emit autoplay policy console warnings.
+        if (fromAutoTimer && !audioUnlockedRef.current && !outputGraphRef.current) {
+          const el = new Audio(`data:${payload.mimeType};base64,${payload.audioBase64}`);
+          el.preload = "auto";
+          fallbackIntroAudioRef.current = el;
+          el.onended = () => {
+            if (fallbackIntroAudioRef.current === el) {
+              fallbackIntroAudioRef.current = null;
+            }
+            if (!callActiveRef.current) {
+              setOrbState("idle");
+              setOrbLevel(0);
+            }
+          };
+          try {
+            await el.play();
+            pendingIntroRef.current = false;
+            setShowUnmutePrompt(false);
+            setOrbState("speaking");
+            setOrbLevel(0.45);
+            return true;
+          } catch {
+            fallbackIntroAudioRef.current = null;
+            pendingIntroRef.current = true;
+            setShowUnmutePrompt(true);
+            setOrbState("idle");
+            return false;
+          }
+        }
+
+        const graph = getOrCreateOutputGraph();
+        if (!graph) return false;
 
         if (graph.ctx.state === "suspended") {
           await Promise.race([
@@ -747,7 +798,7 @@ export function Hero() {
     [],
   );
 
-  // Unlock browser AudioContext on first user gesture and auto-play pending intro if blocked
+  // Unlock browser AudioContext on first valid user activation (click/keydown) and auto-play pending intro
   React.useEffect(() => {
     const handleFirstGesture = (event: Event) => {
       audioUnlockedRef.current = true;
@@ -771,7 +822,7 @@ export function Hero() {
       void playIntroGreeting(languageRef.current, false);
     };
 
-    window.addEventListener("pointerdown", handleFirstGesture, {
+    window.addEventListener("click", handleFirstGesture, {
       capture: true,
       passive: true,
     });
@@ -780,7 +831,7 @@ export function Hero() {
       passive: true,
     });
     return () => {
-      window.removeEventListener("pointerdown", handleFirstGesture, {
+      window.removeEventListener("click", handleFirstGesture, {
         capture: true,
       });
       window.removeEventListener("keydown", handleFirstGesture, {
@@ -982,23 +1033,20 @@ export function Hero() {
       }
 
       const source = inputCtx.createMediaStreamSource(stream);
-      const processor = inputCtx.createScriptProcessor(2048, 1, 1);
       const zeroGain = inputCtx.createGain();
       zeroGain.gain.value = 0;
 
       micSourceRef.current = source;
-      processorRef.current = processor;
       zeroGainRef.current = zeroGain;
 
       let wasSendingVoice = false;
       const preRollFrames: string[] = [];
       const silenceTrailing = floatToInt16Base64(new Float32Array(682));
 
-      processor.onaudioprocess = (audioEvent) => {
+      const processCapturedSamples = (input: Float32Array) => {
         const activeWs = wsRef.current;
         if (!activeWs || activeWs.readyState !== WebSocket.OPEN) return;
 
-        const input = audioEvent.inputBuffer.getChannelData(0);
         let sumSq = 0;
         for (let i = 0; i < input.length; i++) {
           sumSq += input[i] * input[i];
@@ -1054,9 +1102,27 @@ export function Hero() {
         activeWs.send(JSON.stringify({ type: "audio", audio: pcmBase64 }));
       };
 
-      source.connect(processor);
-      processor.connect(zeroGain);
-      zeroGain.connect(inputCtx.destination);
+      if (typeof AudioWorkletNode !== "undefined" && inputCtx.audioWorklet) {
+        await inputCtx.audioWorklet.addModule("/pcm-capture-worklet.js");
+        if (!callActiveRef.current) return;
+        const workletNode = new AudioWorkletNode(inputCtx, "pcm-capture-processor");
+        workletNodeRef.current = workletNode;
+        workletNode.port.onmessage = (event: MessageEvent<ArrayBuffer>) => {
+          processCapturedSamples(new Float32Array(event.data));
+        };
+        source.connect(workletNode);
+        workletNode.connect(zeroGain);
+        zeroGain.connect(inputCtx.destination);
+      } else {
+        const processor = inputCtx.createScriptProcessor(2048, 1, 1);
+        processorRef.current = processor;
+        processor.onaudioprocess = (audioEvent) => {
+          processCapturedSamples(audioEvent.inputBuffer.getChannelData(0));
+        };
+        source.connect(processor);
+        processor.connect(zeroGain);
+        zeroGain.connect(inputCtx.destination);
+      }
     } catch (err) {
       setVoiceError(
         err instanceof Error ? err.message : "Failed to initialize microphone capture.",
