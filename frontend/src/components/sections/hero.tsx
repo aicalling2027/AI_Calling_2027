@@ -869,6 +869,7 @@ export function Hero() {
     setVoiceError(null);
 
     if (callActive) {
+      callActiveRef.current = false;
       teardownLiveSession();
       setCallActive(false);
       setElapsedSeconds(0);
@@ -880,6 +881,7 @@ export function Hero() {
 
     // Clear previous chat history and start timer at 00:00
     teardownLiveSession();
+    callActiveRef.current = true;
     suppressAiAudioRef.current = false;
     isNewAiTurnRef.current = true;
     setTranscript([]);
@@ -937,9 +939,11 @@ export function Hero() {
     const wsUrl = `${wsProto}//${window.location.host}/live?lang=${encodeURIComponent(language)}`;
     const ws = new WebSocket(wsUrl);
     wsRef.current = ws;
+    let wsOpened = false;
 
     ws.onopen = () => {
       if (wsRef.current !== ws) return;
+      wsOpened = true;
       lastVoiceActivityTsRef.current = performance.now();
       setOrbState("listening");
     };
@@ -1018,6 +1022,10 @@ export function Hero() {
 
     ws.onclose = () => {
       if (wsRef.current !== ws) return;
+      callActiveRef.current = false;
+      if (!wsOpened) {
+        setVoiceError("Could not connect to live voice server (/live).");
+      }
       teardownLiveSession();
       setCallActive(false);
       setElapsedSeconds(0);
@@ -1028,8 +1036,15 @@ export function Hero() {
     // 3) Capture native-rate audio, downsample to 16kHz PCM, echo & noise gate
     try {
       if (!inputCtx) throw new Error("Web Audio is unavailable in this browser.");
-      if (inputCtx.state === "suspended") {
+      if ((inputCtx.state as AudioContextState) === "suspended") {
         await inputCtx.resume().catch(() => {});
+      }
+      if (
+        !callActiveRef.current ||
+        wsRef.current !== ws ||
+        (inputCtx.state as AudioContextState) === "closed"
+      ) {
+        return;
       }
 
       const source = inputCtx.createMediaStreamSource(stream);
@@ -1104,7 +1119,13 @@ export function Hero() {
 
       if (typeof AudioWorkletNode !== "undefined" && inputCtx.audioWorklet) {
         await inputCtx.audioWorklet.addModule("/pcm-capture-worklet.js");
-        if (!callActiveRef.current) return;
+        if (
+          !callActiveRef.current ||
+          wsRef.current !== ws ||
+          (inputCtx.state as AudioContextState) === "closed"
+        ) {
+          return;
+        }
         const workletNode = new AudioWorkletNode(inputCtx, "pcm-capture-processor");
         workletNodeRef.current = workletNode;
         workletNode.port.onmessage = (event: MessageEvent<ArrayBuffer>) => {
