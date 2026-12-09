@@ -37,27 +37,6 @@ def _page(*entries: dict[str, object]) -> ProviderResponse:
     return ProviderResponse(ok=True, data={"items": list(entries)}, status_code=200, latency_ms=3)
 
 
-def _accent_page(*entries: dict[str, object]) -> ProviderResponse:
-    """A successful accent catalogue, shaped the way the adapter returns one."""
-    return ProviderResponse(
-        ok=True, data={"accents": list(entries)}, status_code=200, latency_ms=2
-    )
-
-
-def _accent(accent_id: str = "telangana", **overrides: object) -> dict[str, object]:
-    """One accent catalogue entry, with the fields the mapper reads."""
-    entry: dict[str, object] = {
-        "id": accent_id,
-        "name": "Telangana",
-        "language": "te",
-        "locale": "te-IN",
-        "is_locale_default": True,
-        "is_localizable": True,
-    }
-    entry.update(overrides)
-    return entry
-
-
 def _entry(**overrides: object) -> dict[str, object]:
     """One provider entry, with the fields the mapper reads."""
     entry: dict[str, object] = {
@@ -81,36 +60,15 @@ def library(monkeypatch):
     # One voice, so a test that only cares about a sentence never reaches the
     # provider; the tests about listing replace this with their own page.
     monkeypatch.setattr(voices.cartesia, "all_voices", lambda: _page(_entry()))
-    # The accent catalogue is a caption on a row. Reading the real one would be
-    # a second network call per test, so it is answered from a fixed page.
-    monkeypatch.setattr(
-        voices.cartesia,
-        "accents",
-        lambda **kwargs: _accent_page(
-            _accent(),
-            _accent(
-                "indian-english",
-                name="Indian English",
-                language="en",
-                locale="en-IN",
-                is_locale_default=False,
-                is_localizable=False,
-            ),
-        ),
-    )
     voices.invalidate_cache()
     with voices._cache_lock:
         voices._cache.clear()
         voices._greeting_cache.clear()
-    with voices._accents_lock:
-        voices._accents = None
     yield monkeypatch
     voices.invalidate_cache()
     with voices._cache_lock:
         voices._cache.clear()
         voices._greeting_cache.clear()
-    with voices._accents_lock:
-        voices._accents = None
 
 
 # ---------------------------------------------------------------------------
@@ -294,121 +252,6 @@ def test_a_configured_default_voice_wins_over_the_listing(library, monkeypatch) 
 
 
 # ---------------------------------------------------------------------------
-# Accents
-# ---------------------------------------------------------------------------
-def test_a_voice_carries_the_accents_the_provider_lists() -> None:
-    voice = voices._to_voice(
-        _entry(accents=[{"accent": "telangana", "locale": "te-IN", "is_native": True}]),
-        {"telangana": "Telangana"},
-    )
-
-    assert voice is not None
-    assert [(a.id, a.name, a.locale, a.native) for a in voice.accents] == [
-        ("telangana", "Telangana", "te-IN", True)
-    ]
-
-
-def test_an_accent_the_catalogue_does_not_name_keeps_its_locale() -> None:
-    """A row can still say where a voice is from without a display name."""
-    voice = voices._to_voice(
-        _entry(accents=[{"accent": "parisian", "locale": "fr-FR", "is_native": False}]),
-        {},
-    )
-
-    assert voice is not None
-    assert (voice.accents[0].name, voice.accents[0].locale) == ("", "fr-FR")
-    assert voice.accents[0].native is False
-
-
-def test_an_accent_without_a_display_name_is_named_by_its_id() -> None:
-    accent = voices._to_accent(_accent(name=""))
-
-    assert accent is not None
-    assert (accent.id, accent.name) == ("telangana", "telangana")
-
-
-def test_an_accent_without_an_id_is_dropped() -> None:
-    assert voices._to_accent({"name": "Nowhere"}) is None
-    assert voices._to_accent("telangana") is None
-
-
-def test_the_accent_catalogue_is_read_once_and_reused(library) -> None:
-    calls: list[int] = []
-
-    def counted(**kwargs) -> ProviderResponse:
-        calls.append(1)
-        return _accent_page(_accent())
-
-    library.setattr(voices.cartesia, "accents", counted)
-
-    voices.accents()
-    voices.accents()
-
-    assert len(calls) == 1
-
-
-@pytest.mark.parametrize("code", ["te", "te-IN", "TE-in"])
-def test_the_catalogue_can_be_asked_for_one_language(library, code) -> None:
-    """Either form a caller holds - the speech code or the stored tag."""
-    assert [accent.id for accent in voices.accents(language=code)] == ["telangana"]
-
-
-def test_a_language_without_accents_here_returns_none(library) -> None:
-    assert voices.accents(language="hi") == []
-
-
-def test_localizable_accents_can_be_asked_for_on_their_own(library) -> None:
-    """Localizable is what the provider can produce, not what a voice is."""
-    assert [accent.id for accent in voices.accents(localizable=False)] == [
-        "indian-english"
-    ]
-
-
-def test_a_broken_accent_catalogue_leaves_the_library_listed(library) -> None:
-    """A caption is not worth failing a catalogue over."""
-    library.setattr(
-        voices.cartesia,
-        "accents",
-        lambda **kwargs: ProviderResponse(ok=False, error="boom", status_code=500),
-    )
-
-    listed = voices.catalog()
-
-    assert [voice.name for voice in listed] == ["Linnea"]
-    assert listed[0].accents == []
-
-
-def test_a_listed_voice_names_its_accent_from_the_catalogue(library) -> None:
-    library.setattr(
-        voices.cartesia,
-        "all_voices",
-        lambda: _page(
-            _entry(accents=[{"accent": "telangana", "locale": "te-IN", "is_native": True}])
-        ),
-    )
-
-    voice = voices.catalog()[0]
-
-    assert [accent.name for accent in voice.accents] == ["Telangana"]
-    assert voice.native_languages == ["te-IN"]
-
-
-def test_accents_are_listed_over_http(client, library) -> None:
-    response = client.get(f"{API}/voices/accents?language=te-IN")
-
-    assert response.status_code == 200, response.text
-    body = response.json()
-    assert [(item["id"], item["name"], item["is_localizable"]) for item in body] == [
-        ("telangana", "Telangana", True)
-    ]
-
-
-def test_the_accent_listing_is_unauthenticated(client, library) -> None:
-    """It is the vocabulary of the public catalogue, so it needs no credential."""
-    assert client.get(f"{API}/voices/accents").status_code == 200
-
-
-# ---------------------------------------------------------------------------
 # One sample
 # ---------------------------------------------------------------------------
 def test_a_sample_speaks_the_line_in_the_language_asked_for(library) -> None:
@@ -532,23 +375,10 @@ def clone(library):
     sent: dict[str, object] = {}
 
     def clone_voice(
-        *,
-        name: str,
-        language: str,
-        clip: bytes,
-        filename: str,
-        content_type: str,
-        tagline: str = "",
-        accent: str = "",
+        *, name: str, language: str, clip: bytes, filename: str, content_type: str
     ) -> ProviderResponse:
         sent.update(
-            name=name,
-            language=language,
-            clip=clip,
-            filename=filename,
-            content_type=content_type,
-            tagline=tagline,
-            accent=accent,
+            name=name, language=language, clip=clip, filename=filename, content_type=content_type
         )
         return _clone(name=name)
 
@@ -599,77 +429,6 @@ def test_a_short_language_code_is_accepted_and_sent_as_itself(library, clone) ->
     )
 
     assert clone["language"] == "hi"
-
-
-def test_an_import_sends_the_tagline_and_accent_the_operator_picked(library, clone) -> None:
-    """Both are the provider's own optional labels on the clone form."""
-    voices.import_voice(
-        name="Asha",
-        language="te-IN",
-        clip=_CLIP,
-        filename="take.wav",
-        content_type="audio/wav",
-        tagline="  Warm Telugu host  ",
-        accent="telangana",
-    )
-
-    assert clone["tagline"] == "Warm Telugu host"
-    assert clone["accent"] == "telangana"
-
-
-def test_a_tagline_longer_than_the_provider_allows_is_cut(library, clone) -> None:
-    """The provider caps it at 32 characters, and so does the row it is printed on."""
-    voices.import_voice(
-        name="Asha",
-        language="en-IN",
-        clip=_CLIP,
-        filename="take.wav",
-        content_type="audio/wav",
-        tagline="T" * 60,
-    )
-
-    assert len(str(clone["tagline"])) == 32
-
-
-def test_an_import_without_labels_sends_none(library, clone) -> None:
-    voices.import_voice(
-        name="Asha", language="en-IN", clip=_CLIP, filename="take.wav", content_type="audio/wav"
-    )
-
-    assert (clone["tagline"], clone["accent"]) == ("", "")
-
-
-def test_an_accent_from_another_language_is_refused_before_the_upload(library, clone) -> None:
-    """The provider only takes an accent of the voice's own language."""
-    with pytest.raises(ValidationError) as caught:
-        voices.import_voice(
-            name="Asha",
-            language="en-IN",
-            clip=_CLIP,
-            filename="take.wav",
-            content_type="audio/wav",
-            accent="telangana",
-        )
-
-    assert caught.value.details["language"] == "en-IN"
-    assert caught.value.details["accents"] == ["indian-english"]
-    # A refusal must not spend a provider call on the voice it never made.
-    assert clone == {}
-
-
-def test_an_accent_is_read_from_the_catalogue_not_a_local_list(library, clone) -> None:
-    """An accent the catalogue has never heard of is refused the same way."""
-    with pytest.raises(ValidationError):
-        voices.import_voice(
-            name="Asha",
-            language="te-IN",
-            clip=_CLIP,
-            filename="take.wav",
-            content_type="audio/wav",
-            accent="hyderabadi",
-        )
-
-    assert clone == {}
 
 
 def test_an_import_forces_the_next_listing_to_read_the_provider_again(library, clone) -> None:
@@ -800,35 +559,6 @@ def test_a_member_can_import_a_voice(client, clone, auth) -> None:
     assert response.status_code == 201, response.text
     body = response.json()
     assert (body["name"], body["tier"], body["owned"]) == ("Asha", "premium", True)
-
-
-def test_a_member_can_label_an_import_with_a_tagline_and_accent(client, clone, auth) -> None:
-    response = client.post(
-        f"{API}/voices",
-        headers=auth,
-        files={"clip": ("take.wav", _CLIP, "audio/wav")},
-        data={
-            "name": "Asha",
-            "language": "te-IN",
-            "tagline": "Warm Telugu host",
-            "accent": "telangana",
-        },
-    )
-
-    assert response.status_code == 201, response.text
-    assert (clone["tagline"], clone["accent"]) == ("Warm Telugu host", "telangana")
-
-
-def test_an_import_whose_accent_does_not_fit_its_language_is_a_422(client, auth) -> None:
-    response = client.post(
-        f"{API}/voices",
-        headers=auth,
-        files={"clip": ("take.wav", _CLIP, "audio/wav")},
-        data={"name": "Asha", "language": "en-IN", "accent": "telangana"},
-    )
-
-    assert response.status_code == 422, response.text
-    assert response.json()["error"]["details"]["accents"] == ["indian-english"]
 
 
 def test_an_import_without_a_recording_is_a_422(client, auth) -> None:

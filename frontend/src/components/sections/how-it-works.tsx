@@ -1,156 +1,268 @@
+"use client";
+
+import * as React from "react";
 import {
-  BatteryFull,
   Bot,
   ClipboardCheck,
+  Mic,
   MicOff,
   PhoneCall,
   PhoneOff,
-  Signal,
+  Play,
   Users,
-  Wifi,
+  type LucideIcon,
 } from "lucide-react";
 
 import { Container } from "@/components/layout/container";
 import { howItWorks } from "@/content/home";
 import { cn } from "@/lib/utils";
 
-/** One icon per step, in the same order as `howItWorks.steps`. */
-const stepIcons = [Users, Bot, ClipboardCheck];
+const STEP_ICONS: LucideIcon[] = [Users, Bot, ClipboardCheck];
 
-/** Waveform bar heights in px; the timing comes from the `animate-wave` token. */
-const waveBars = [10, 18, 26, 14, 22, 30, 16, 24, 12];
+const COMMAND_STATES = [
+  {
+    status: "Queued & Deduplicated",
+    agent: "Lead Qualifier • English / हिन्दी",
+    meta: "Source: Meta Form & Sheets · 148 valid numbers",
+    aiLine: "Filtering DND and invalid contacts before launching first dial batch...",
+    callerLine: "Batch ready — average response target under 3.5 seconds.",
+    baseSeconds: 18,
+  },
+  {
+    status: "Auto-dialling Live",
+    agent: "Ananya AI Employee • हिन्दी / English",
+    meta: "Source: WhatsApp Lead · Connected",
+    aiLine: howItWorks.demo.reply,
+    callerLine: howItWorks.demo.transcript,
+    baseSeconds: 42,
+  },
+  {
+    status: "Outcome Synced",
+    agent: "Post-Call Summary & CRM Tag",
+    meta: "Disposition: Qualified Callback · 6:00 PM IST",
+    aiLine: "Transcript tagged 'Callback Requested'. WhatsApp confirmation sent.",
+    callerLine: "Synced to Google Sheets & assigned advisor calendar.",
+    baseSeconds: 67,
+  },
+];
+
+const SPECTRUM_HEIGHTS = [14, 24, 34, 18, 30, 38, 22, 32, 16, 28, 20, 14];
+
+function formatSeconds(sec: number) {
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
 
 export function HowItWorks() {
-  const { demo } = howItWorks;
+  const [activeStep, setActiveStep] = React.useState(1);
+  const [muted, setMuted] = React.useState(false);
+  const [paused, setPaused] = React.useState(false);
+  const [timer, setTimer] = React.useState(COMMAND_STATES[1].baseSeconds);
+
+  React.useEffect(() => {
+    if (paused) return;
+    const id = window.setInterval(() => {
+      setTimer((prev) => prev + 1);
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [paused]);
+
+  const currentDemo = COMMAND_STATES[activeStep] ?? COMMAND_STATES[0];
 
   return (
-    <section className="section overflow-hidden bg-surface/80">
+    <section
+      id="how-it-works"
+      className="overflow-x-clip border-y border-[#141820]/8 bg-[#F2ECE1]/65 py-16 sm:py-20 lg:py-24"
+    >
       <Container>
-        <div className="grid gap-10 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] lg:gap-x-16 lg:gap-y-12">
-          {/* Heading — the reading column starts here. */}
-          <div className="lg:col-start-2 lg:row-start-1">
-            <p className="eyebrow">{howItWorks.eyebrow}</p>
-            <h2 className="display mt-3 max-w-xl text-3xl leading-tight md:text-4xl">
-              {howItWorks.title}
-            </h2>
-            <p className="mt-4 max-w-xl text-sm leading-relaxed text-ink-soft md:text-base">
-              {howItWorks.body}
-            </p>
-          </div>
-
-          {/* The device: an automatic call in progress. It repeats the copy
-              beside it, so readers may skip it. */}
-          <div className="relative lg:col-start-1 lg:row-span-2 lg:row-start-1 lg:self-center">
-            <div
-              aria-hidden
-              className="relative mx-auto w-[252px] rounded-[2.6rem] bg-ink p-[7px] shadow-[0_36px_70px_-32px_rgba(13,42,107,0.55)]"
-            >
-              <div className="glow-blue pointer-events-none absolute -inset-x-24 -top-12 -bottom-12 rounded-full" />
-              <div className="glow-coral pointer-events-none absolute -right-20 top-1/3 size-52 rounded-full opacity-80" />
-
-              {/* Hardware: side buttons and the notch. */}
-              <span className="absolute -left-[9px] top-24 h-9 w-[3px] rounded-full bg-ink" />
-              <span className="absolute -left-[9px] top-[9.5rem] h-9 w-[3px] rounded-full bg-ink" />
-              <span className="absolute -right-[9px] top-28 h-14 w-[3px] rounded-full bg-ink" />
-
-              <div className="relative flex h-[516px] flex-col overflow-hidden rounded-[2.15rem] bg-surface px-4 pt-4 pb-4">
-                <span className="absolute left-1/2 top-0 h-1.5 w-16 -translate-x-1/2 rounded-b-xl bg-ink" />
-
-                <div className="flex items-center justify-between text-[10px] font-semibold text-ink">
-                  <span>9:41</span>
-                  <span className="flex items-center gap-1 text-ink-soft">
-                    <Signal className="size-3" />
-                    <Wifi className="size-3" />
-                    <BatteryFull className="size-3.5" />
+        <div className="grid items-center gap-10 lg:grid-cols-[0.95fr_1.05fr] lg:gap-14">
+          {/* Left: Dark-slate (#0F172A) interactive call command-center preview */}
+          <div className="relative mx-auto w-full min-w-0 max-w-[440px]">
+            <div className="rounded-[2rem] border border-white/10 bg-[#0F172A] p-6 text-white shadow-[0_32px_72px_-26px_rgba(9,30,66,0.65)]">
+              <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-4">
+                <div className="flex items-center gap-2.5">
+                  <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-[#1668E3]/25 text-[#38BDF8]">
+                    <PhoneCall className="size-4.5" aria-hidden />
                   </span>
-                </div>
-
-                <div className="mt-6 text-center">
-                  <div className="relative mx-auto size-16">
-                    <span className="absolute inset-0 animate-ping rounded-full bg-cobalt/15 [animation-duration:2.6s]" />
-                    <span className="absolute inset-0 animate-ping rounded-full bg-cobalt/10 [animation-duration:2.6s] [animation-delay:0.9s]" />
-                    <span className="relative flex size-16 items-center justify-center rounded-full bg-cobalt-tint text-cobalt ring-1 ring-cobalt/15">
-                      <PhoneCall className="size-7" />
-                    </span>
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-semibold text-white">
+                      {currentDemo.agent}
+                    </p>
+                    <p className="truncate text-[11px] text-slate-400">
+                      {currentDemo.meta}
+                    </p>
                   </div>
-                  <p className="mt-4 text-sm font-semibold text-ink">{demo.agent}</p>
-                  <p className="mt-0.5 text-[11px] text-ink-soft">{demo.meta}</p>
-                  <span className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-tangerine-tint px-2.5 py-1 text-[10px] font-semibold text-tangerine-ink">
-                    <span className="size-1.5 animate-pulse rounded-full bg-tangerine-deep" />
-                    {demo.status}
-                  </span>
                 </div>
 
-                <div className="mt-5 flex flex-col items-center">
-                  <div className="flex h-8 items-center gap-1">
-                    {waveBars.map((height, index) => (
-                      <span
-                        key={index}
-                        style={{ height, animationDelay: `${index * 0.09}s` }}
-                        className="w-1 animate-wave rounded-full bg-cobalt/70"
-                      />
-                    ))}
-                  </div>
-                  <p className="mt-2 text-lg font-semibold tabular-nums text-ink">
-                    {demo.timer}
-                  </p>
-                </div>
+                <span className="shrink-0 rounded-full bg-white/10 px-2.5 py-1 font-mono text-xs font-semibold text-[#38BDF8] tabular-nums">
+                  {formatSeconds(timer)}
+                </span>
+              </div>
 
-                {/* Two turns of the call, so the screen reads like a live transcript. */}
-                <div className="mt-5">
-                  <p className="text-[10px] font-semibold tracking-[0.16em] text-ink-soft uppercase">
-                    {demo.transcriptLabel}
-                  </p>
-                  <p className="mt-2 rounded-xl rounded-tl-sm bg-cobalt-tint px-3 py-2 text-[11px] leading-relaxed text-ink">
-                    {demo.reply}
-                  </p>
-                  <p className="mt-2 ml-5 rounded-xl rounded-br-sm bg-mist px-3 py-2 text-[11px] leading-relaxed text-ink-soft">
-                    {demo.transcript}
-                  </p>
-                </div>
+              <div className="mt-5 flex items-center justify-between gap-3">
+                <span className="inline-flex items-center gap-2 rounded-full bg-[#E0631E]/20 px-3 py-1 text-xs font-semibold text-[#FDBA74]">
+                  <span
+                    aria-hidden
+                    className={cn(
+                      "size-2 rounded-full bg-[#E0631E]",
+                      !paused && "animate-pulse",
+                    )}
+                  />
+                  {paused ? "Call Paused" : currentDemo.status}
+                </span>
 
-                <div className="mt-auto flex items-center justify-center gap-5 pt-3">
-                  <span className="flex size-10 items-center justify-center rounded-full bg-mist text-ink">
-                    <MicOff className="size-4" />
+                <span className="font-mono text-[11px] text-slate-400 uppercase">
+                  Step {activeStep + 1} / 3
+                </span>
+              </div>
+
+              {/* Audio Spectrum Visualizer */}
+              <div className="my-6 flex h-14 items-center justify-center gap-1.5 rounded-2xl border border-white/8 bg-white/5 px-4">
+                {SPECTRUM_HEIGHTS.map((height, idx) => (
+                  <span
+                    key={idx}
+                    style={{
+                      height: paused || muted ? 6 : height,
+                      animationDelay: `${idx * 0.08}s`,
+                    }}
+                    className={cn(
+                      "w-1.5 rounded-full transition-all duration-300",
+                      paused || muted
+                        ? "bg-slate-600"
+                        : idx % 3 === 0
+                          ? "animate-wave bg-[#E0631E]"
+                          : "animate-wave bg-[#38BDF8]",
+                    )}
+                  />
+                ))}
+              </div>
+
+              {/* Live Transcript Cards */}
+              <div className="space-y-2.5">
+                <div className="rounded-2xl border border-white/10 bg-[#1668E3]/18 px-3.5 py-2.5 text-xs leading-relaxed text-slate-100">
+                  <span className="mr-1.5 font-mono text-[10px] font-bold text-[#38BDF8] uppercase">
+                    AI:
                   </span>
-                  <span className="flex size-11 items-center justify-center rounded-full bg-tangerine text-ink shadow-[0_10px_20px_-10px_rgba(210,100,26,0.9)]">
-                    <PhoneOff className="size-5" />
+                  {currentDemo.aiLine}
+                </div>
+                <div className="ml-6 rounded-2xl border border-white/10 bg-white/6 px-3.5 py-2.5 text-xs leading-relaxed text-slate-300">
+                  <span className="mr-1.5 font-mono text-[10px] font-bold text-[#F59E0B] uppercase">
+                    Status:
                   </span>
+                  {currentDemo.callerLine}
+                </div>
+              </div>
+
+              {/* Interactive Mute & End/Play Controls */}
+              <div className="mt-6 flex items-center justify-between border-t border-white/10 pt-4">
+                <span className="font-mono text-[11px] text-slate-400">
+                  {muted ? "Mic muted" : "Audio monitor live"}
+                </span>
+
+                <div className="flex items-center gap-2.5">
+                  <button
+                    type="button" suppressHydrationWarning
+                    onClick={() => setMuted((m) => !m)}
+                    aria-label={muted ? "Unmute audio monitor" : "Mute audio monitor"}
+                    className={cn(
+                      "grid size-10 cursor-pointer place-items-center rounded-full border transition-colors",
+                      muted
+                        ? "border-[#F59E0B]/40 bg-[#F59E0B]/20 text-[#FCD34D]"
+                        : "border-white/15 bg-white/8 text-white hover:bg-white/15",
+                    )}
+                  >
+                    {muted ? (
+                      <MicOff className="size-4" aria-hidden />
+                    ) : (
+                      <Mic className="size-4" aria-hidden />
+                    )}
+                  </button>
+
+                  <button
+                    type="button" suppressHydrationWarning
+                    onClick={() => setPaused((p) => !p)}
+                    aria-label={paused ? "Resume call preview" : "End call preview"}
+                    className={cn(
+                      "grid size-10 cursor-pointer place-items-center rounded-full text-white transition-colors",
+                      paused
+                        ? "bg-[#1668E3] hover:bg-[#0F52BA]"
+                        : "bg-[#E0631E] hover:bg-[#B84A0E]",
+                    )}
+                  >
+                    {paused ? (
+                      <Play className="size-4" aria-hidden />
+                    ) : (
+                      <PhoneOff className="size-4" aria-hidden />
+                    )}
+                  </button>
                 </div>
               </div>
             </div>
           </div>
 
-          {/* The steps, one card each. */}
-          <ol className="space-y-3 lg:col-start-2 lg:row-start-2">
-            {howItWorks.steps.map((step, index) => {
-              const Icon = stepIcons[index] ?? Users;
+          {/* Right: Heading + 3 interactive steps */}
+          <div className="min-w-0">
+            <p className="font-mono text-xs font-semibold tracking-[0.2em] text-[#B84A0E] uppercase">
+              {howItWorks.eyebrow}
+            </p>
+            <h2 className="font-heading mt-3 max-w-xl text-3xl leading-[1.1] font-bold tracking-[-0.02em] text-[#141820] sm:text-4xl">
+              {howItWorks.title}
+            </h2>
+            <p className="mt-4 max-w-xl text-sm leading-relaxed text-[#525B6C] sm:text-base">
+              {howItWorks.body}
+            </p>
 
-              return (
-                <li key={step.title} className="card card-lift flex gap-4 p-5">
-                  <span
-                    className={cn(
-                      "icon-tile",
-                      index === 1 ? "icon-tile-accent" : "icon-tile-blue",
-                    )}
-                  >
-                    <Icon className="size-5" />
-                  </span>
-                  <div>
-                    <p className="text-[11px] font-semibold tracking-[0.18em] text-ink-soft uppercase">
-                      Step {index + 1}
-                    </p>
-                    <h3 className="mt-1 text-base font-semibold text-ink">
-                      {step.title}
-                    </h3>
-                    <p className="mt-1.5 text-sm leading-relaxed text-ink-soft">
-                      {step.body}
-                    </p>
-                  </div>
-                </li>
-              );
-            })}
-          </ol>
+            <ol className="mt-8 space-y-3.5">
+              {howItWorks.steps.map((step, index) => {
+                const Icon = STEP_ICONS[index] ?? Users;
+                const active = activeStep === index;
+
+                return (
+                  <li key={step.title}>
+                    <button
+                      type="button" suppressHydrationWarning
+                      onClick={() => {
+                        setActiveStep(index);
+                        setTimer(COMMAND_STATES[index].baseSeconds);
+                        setPaused(false);
+                      }}
+                      className={cn(
+                        "flex w-full cursor-pointer items-start gap-4 rounded-2xl border p-5 text-left transition-all",
+                        active
+                          ? "border-[#1668E3]/40 bg-white shadow-[0_18px_40px_-20px_rgba(22,104,227,0.3)] ring-2 ring-[#1668E3]/15"
+                          : "border-[#141820]/10 bg-white/80 hover:border-[#141820]/20 hover:bg-white",
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          "grid size-11 shrink-0 place-items-center rounded-xl transition-colors",
+                          active
+                            ? "bg-[#1668E3] text-white"
+                            : index === 1
+                              ? "bg-[#E0631E]/12 text-[#B84A0E]"
+                              : "bg-[#E6EEFE] text-[#1668E3]",
+                        )}
+                      >
+                        <Icon className="size-5" aria-hidden />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="font-mono text-[11px] font-semibold tracking-[0.16em] text-[#525B6C] uppercase">
+                          {index + 1}. Step
+                        </p>
+                        <h3 className="mt-1 text-base font-bold text-[#141820]">
+                          {step.title}
+                        </h3>
+                        <p className="mt-1.5 text-sm leading-relaxed text-[#525B6C]">
+                          {step.body}
+                        </p>
+                      </div>
+                    </button>
+                  </li>
+                );
+              })}
+            </ol>
+          </div>
         </div>
       </Container>
     </section>

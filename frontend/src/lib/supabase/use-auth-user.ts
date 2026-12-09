@@ -5,6 +5,7 @@ import type { User } from "@supabase/supabase-js";
 
 import { createClient } from "@/lib/supabase/client";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
+import { DEMO_USER } from "@/lib/user";
 
 export type AuthState =
   | { status: "loading" }
@@ -13,12 +14,14 @@ export type AuthState =
 
 /**
  * Session state for client components. The first render is deterministic
- * (`loading` when configured, `signed-out` otherwise) so server and client
+ * (`loading` when configured, demo `signed-in` otherwise) so server and client
  * markup match; the real session arrives after hydration.
  */
 export function useAuthUser(): AuthState {
   const [state, setState] = useState<AuthState>(() =>
-    isSupabaseConfigured ? { status: "loading" } : { status: "signed-out" },
+    isSupabaseConfigured
+      ? { status: "loading" }
+      : { status: "signed-in", user: DEMO_USER },
   );
 
   useEffect(() => {

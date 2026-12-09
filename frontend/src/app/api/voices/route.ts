@@ -2,6 +2,7 @@ import { connection, NextResponse } from "next/server";
 
 import { apiFetch } from "@/lib/api/aotms";
 import { apiBaseLabel, apiBaseUrl } from "@/lib/api/base-url";
+import { isExternalBackendConfigured, mockListVoices } from "@/lib/api/mock-backend";
 import { failure, type FailureScope } from "@/lib/api/respond";
 import { guardSession } from "@/lib/api/session";
 
@@ -47,6 +48,13 @@ export async function GET(request: Request) {
     ? `?${include.map((id) => `include=${encodeURIComponent(id)}`).join("&")}`
     : "";
 
+  if (!isExternalBackendConfigured()) {
+    return NextResponse.json<VoicePayload>({
+      items: mockListVoices(include),
+      source: "live",
+    });
+  }
+
   try {
     // The service reads the provider's library on a cache of its own, so this
     // ceiling only has to cover one cold read of the catalogue, not a call.
@@ -76,11 +84,10 @@ export async function GET(request: Request) {
 /**
  * Clone one uploaded recording into this workspace's own library.
  *
- * The upload is forwarded as it arrived - one `clip`, plus the name, the
- * language and the optional labels - so the service, not this handler, decides
- * what a usable recording is and which accent belongs to which language. Its
- * refusals already name what to change, so they are passed through rather than
- * restated here.
+ * The upload is forwarded as it arrived - one `clip`, plus the name and
+ * language - so the service, not this handler, decides what a usable recording
+ * is. Its refusals already name what to change, so they are passed through
+ * rather than restated here.
  */
 export async function POST(request: Request) {
   await connection();
@@ -98,8 +105,6 @@ export async function POST(request: Request) {
   const clip = incoming.get("clip");
   const name = incoming.get("name");
   const language = incoming.get("language");
-  const tagline = incoming.get("tagline");
-  const accent = incoming.get("accent");
 
   if (!(clip instanceof File) || clip.size === 0) {
     return refuse("Attach a recording of the voice to import.");
@@ -114,14 +119,6 @@ export async function POST(request: Request) {
   form.append("clip", clip, clip.name || "take.webm");
   form.append("name", name.trim());
   if (typeof language === "string" && language) form.append("language", language);
-  // Empty labels are left out rather than sent blank: the provider stores what
-  // it is given, and a stray empty tagline is still a caption to clear later.
-  if (typeof tagline === "string" && tagline.trim()) {
-    form.append("tagline", tagline.trim());
-  }
-  if (typeof accent === "string" && accent.trim()) {
-    form.append("accent", accent.trim());
-  }
 
   try {
     const voice = await apiFetch<unknown>("/voices", { method: "POST", form });

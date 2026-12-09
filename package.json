@@ -1,0 +1,19 @@
+{
+  "name": "ai-calling-2027",
+  "private": true,
+  "workspaces": [
+    "frontend"
+  ],
+  "scripts": {
+    "dev": "case \"$NEXT_PUBLIC_SUPABASE_URL\" in *your-project-ref*) unset NEXT_PUBLIC_SUPABASE_URL ;; esac; exec ./node_modules/.bin/tsx server.ts",
+    "build": "case \"$NEXT_PUBLIC_SUPABASE_URL\" in *your-project-ref*) unset NEXT_PUBLIC_SUPABASE_URL ;; esac; npm run build --workspace=frontend",
+    "start": "case \"$NEXT_PUBLIC_SUPABASE_URL\" in *your-project-ref*) unset NEXT_PUBLIC_SUPABASE_URL ;; esac; NODE_ENV=production exec node server.ts",
+    "lint": "npm run lint --workspace=frontend"
+  },
+  "dependencies": {
+    "@google/genai": "^3.8.0",
+    "@types/ws": "^8.18.2",
+    "tsx": "^4.23.15",
+    "ws": "^8.23.1"
+  }
+}

@@ -3,8 +3,9 @@ import { connection, NextResponse } from "next/server";
 import { apiFetch } from "@/lib/api/aotms";
 import { failure, type FailureScope } from "@/lib/api/respond";
 import { guardSession } from "@/lib/api/session";
+import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
-import { userDisplayName } from "@/lib/user";
+import { DEMO_USER, userDisplayName } from "@/lib/user";
 
 /**
  * The greeting the dashboard speaks to whoever is signed in.
@@ -31,6 +32,9 @@ type GreetingLine = {
 };
 
 async function signedInName(): Promise<string> {
+  if (!isSupabaseConfigured) {
+    return userDisplayName(DEMO_USER);
+  }
   const supabase = await createClient();
   const user = supabase ? (await supabase.auth.getUser()).data.user : null;
   return user ? userDisplayName(user) : "";

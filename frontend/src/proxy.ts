@@ -29,7 +29,7 @@ export async function proxy(request: NextRequest) {
   }
 
   if (!isSupabaseConfigured) {
-    return needsSession ? redirectToLogin() : NextResponse.next();
+    return NextResponse.next();
   }
 
   const hasSessionCookie = request.cookies
@@ -41,8 +41,15 @@ export async function proxy(request: NextRequest) {
   }
 
   let response = NextResponse.next({ request });
+  const isHttps =
+    request.headers.get("x-forwarded-proto") === "https" ||
+    request.nextUrl.protocol === "https:";
+  const iframeCookieOptions = isHttps
+    ? { sameSite: "none" as const, secure: true, partitioned: true }
+    : undefined;
 
   const supabase = createServerClient(supabaseUrl, supabasePublishableKey, {
+    cookieOptions: iframeCookieOptions,
     cookies: {
       getAll: () => request.cookies.getAll(),
       setAll: (cookiesToSet) => {
@@ -53,7 +60,11 @@ export async function proxy(request: NextRequest) {
         }
         response = NextResponse.next({ request });
         for (const { name, value, options } of cookiesToSet) {
-          response.cookies.set(name, value, options);
+          response.cookies.set(
+            name,
+            value,
+            iframeCookieOptions ? { ...options, ...iframeCookieOptions } : options,
+          );
         }
       },
     },

@@ -2,7 +2,11 @@
  * Public Supabase credentials shared by the browser and server clients.
  * These values identify the project; they never grant admin access.
  */
-export const supabaseUrl = (process.env.NEXT_PUBLIC_SUPABASE_URL ?? "").trim();
+const rawSupabaseUrl = (process.env.NEXT_PUBLIC_SUPABASE_URL ?? "").trim();
+
+export const supabaseUrl = rawSupabaseUrl.includes("your-project-ref.supabase.co")
+  ? ""
+  : rawSupabaseUrl;
 
 /**
  * Supabase renamed the browser-safe "anon" key to "publishable key", so the
