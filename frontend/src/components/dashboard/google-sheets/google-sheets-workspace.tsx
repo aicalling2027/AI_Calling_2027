@@ -92,7 +92,12 @@ function statusBadge(source: SheetSource) {
  * The Google Sheets import surface. Rendered inside the New employee build
  * flow; it owns its data fetching, editor and sync actions.
  */
-export function GoogleSheetsWorkspace() {
+export function GoogleSheetsWorkspace({
+  onSourcesChanged,
+}: {
+  /** Let the collapsed header refresh its "leads imported" summary. */
+  onSourcesChanged?: () => void;
+} = {}) {
   const [sources, setSources] = React.useState<SheetSource[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [notice, setNotice] = React.useState<string | null>(null);
@@ -107,12 +112,13 @@ export function GoogleSheetsWorkspace() {
   const refresh = React.useCallback(async () => {
     try {
       setSources(await listSheetSources());
+      onSourcesChanged?.();
     } catch (error) {
       setNotice(messageOf(error));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [onSourcesChanged]);
 
   React.useEffect(() => {
     void refresh();

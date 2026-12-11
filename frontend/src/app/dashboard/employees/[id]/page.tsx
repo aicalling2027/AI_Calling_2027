@@ -30,13 +30,12 @@ import {
 } from "@/components/dashboard/ui/kit";
 import { InstantLeadPanel } from "@/components/dashboard/instant-lead-panel";
 import { EmployeeTestCall } from "@/components/dashboard/employee-test-call";
-import { GoogleSheetsWorkspace } from "@/components/dashboard/google-sheets/google-sheets-workspace";
+import { LeadIntegrations } from "@/components/dashboard/lead-integrations";
 import { VoicePicker } from "@/components/dashboard/voice-picker";
 import { useWorkspace } from "@/components/dashboard/workspace-store";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import {
-  AGENT_ACTIONS,
   type Agent,
   type AgentStatus,
   LANGUAGES,
@@ -440,9 +439,7 @@ function EmployeeWorkspace({ agent }: { agent: Agent }) {
               <h2 className="text-sm font-semibold text-ink">What this employee can do</h2>
               <div className="mt-3 flex flex-wrap gap-1.5">
                 {agent.actions.length === 0 ? (
-                  <p className="text-xs text-ink-soft">
-                    No actions yet. Add them in the Actions tab.
-                  </p>
+                  <p className="text-xs text-ink-soft">No actions set.</p>
                 ) : (
                   agent.actions.map((action) => (
                     <Badge key={action} variant="secondary">
@@ -663,26 +660,6 @@ function EmployeeWorkspace({ agent }: { agent: Agent }) {
                 <EmployeeTestCall agent={agent} />
               </div>
             </section>
-
-            <section className="rounded-xl border border-line bg-cream/60 p-4">
-              <h2 className="text-xs font-semibold text-ink">Bounds the call cannot cross</h2>
-              <p className="mt-1 text-[11px] leading-relaxed text-ink-soft">
-                {agent.actions.length > 0
-                  ? `It may only ${agent.actions.join(", ").toLowerCase()} — anything else is refused mid-call.`
-                  : "No actions are allowed yet, so the call can only talk and take notes."}
-              </p>
-              <div className="mt-2 flex flex-wrap gap-1.5">
-                {agent.outcomes.length > 0 ? (
-                  agent.outcomes.map((outcome) => (
-                    <Badge key={outcome} variant="outline">
-                      {outcome}
-                    </Badge>
-                  ))
-                ) : (
-                  <span className="text-[11px] text-ink-soft">No outcomes chosen yet.</span>
-                )}
-              </div>
-            </section>
           </aside>
         </div>
       ) : null}
@@ -794,63 +771,7 @@ function EmployeeWorkspace({ agent }: { agent: Agent }) {
         </section>
       ) : null}
 
-      {tab === "actions" ? (
-        <div className="space-y-4">
-          <section className="rounded-xl border border-line bg-surface p-4">
-            <h2 className="text-sm font-semibold text-ink">Allowed actions</h2>
-            <p className="mt-0.5 text-xs text-ink-soft">
-              What the employee may do mid-call. Anything not selected is refused.
-            </p>
-            <div className="mt-4 grid gap-2 sm:grid-cols-2">
-              {AGENT_ACTIONS.map((action) => {
-                const enabled = agent.actions.includes(action);
-                return (
-                  <button
-                    key={action}
-                    type="button"
-                    aria-pressed={enabled}
-                    onClick={() =>
-                      store.updateAgent(agent.id, {
-                        actions: enabled
-                          ? agent.actions.filter((item) => item !== action)
-                          : [...agent.actions, action],
-                      })
-                    }
-                    className={cn(
-                      "flex items-center justify-between gap-2 rounded-lg border px-3 py-2.5 text-left text-xs font-medium transition-colors",
-                      enabled
-                        ? "border-cobalt/40 bg-cobalt-tint/50 text-cobalt-deep"
-                        : "border-line bg-surface text-ink-soft hover:border-cobalt/30 hover:text-ink",
-                    )}
-                  >
-                    {action}
-                    <span
-                      aria-hidden
-                      className={cn(
-                        "grid size-5 place-items-center rounded-full border",
-                        enabled ? "border-cobalt bg-cobalt text-white" : "border-line text-transparent",
-                      )}
-                    >
-                      <Check className="size-3" />
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </section>
-
-          <section className="rounded-xl border border-line bg-surface p-4">
-            <h2 className="text-sm font-semibold text-ink">Leads from Google Sheets</h2>
-            <p className="mt-0.5 text-xs text-ink-soft">
-              Import the list this employee works through. Rows with a phone number become
-              leads; duplicates are skipped. Auto-sync pulls new rows on its own.
-            </p>
-            <div className="mt-4">
-              <GoogleSheetsWorkspace />
-            </div>
-          </section>
-        </div>
-      ) : null}
+      {tab === "actions" ? <LeadIntegrations /> : null}
 
       {tab === "outcomes" ? (
         <section className="rounded-xl border border-line bg-surface p-4">
