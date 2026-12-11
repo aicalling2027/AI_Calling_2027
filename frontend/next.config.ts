@@ -1,7 +1,18 @@
+import path from "node:path";
 import type { NextConfig } from "next";
+
+const workspaceRoot = path.resolve(__dirname, "..");
 
 const nextConfig: NextConfig = {
   /* config options here */
+  output: "standalone",
+  outputFileTracingRoot: workspaceRoot,
+  allowedDevOrigins: [
+    "**.run.app",
+    "**.aistudio.google.com",
+    "localhost",
+    "127.0.0.1",
+  ],
   cacheComponents: true,
   partialPrefetching: true,
   images: {
@@ -10,9 +21,8 @@ const nextConfig: NextConfig = {
     remotePatterns: [{ protocol: "https", hostname: "*.googleusercontent.com" }],
   },
   turbopack: {
-    // Without an explicit root, Turbopack walks past this folder looking for a
-    // lockfile and can resolve from a parent directory instead.
-    root: __dirname,
+    // Next.js is hoisted to the workspace root node_modules.
+    root: workspaceRoot,
   },
 };
 

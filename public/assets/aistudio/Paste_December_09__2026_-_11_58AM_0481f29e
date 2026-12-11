@@ -1,0 +1,452 @@
+## Error Type
+Console Error
+
+## Error Message
+A tree hydrated but some attributes of the server rendered HTML didn't match the client properties. This won't be patched up. This can happen if a SSR-ed Client Component used:
+
+- A server/client branch `if (typeof window !== 'undefined')`.
+- Variable input such as `Date.now()` or `Math.random()` which changes each time it's called.
+- Date formatting in a user's locale which doesn't match the server.
+- External changing data without sending a snapshot of it along with the HTML.
+- Invalid HTML tag nesting.
+
+It can also happen if the client has a browser extension installed which messes with the HTML before React loaded.
+
+https://react.dev/link/hydration-mismatch
+
+  ...
+    <LoadingBoundary name="(marketing)/" loading={null}>
+      <HTTPAccessFallbackBoundary notFound={{...}} forbidden={undefined} unauthorized={undefined}>
+        <HTTPAccessFallbackErrorBoundary pathname="/" notFound={{...}} forbidden={undefined} unauthorized={undefined} ...>
+          <RedirectBoundary>
+            <RedirectErrorBoundary router={{...}}>
+              <InnerLayoutRouter url="/" tree={[...]} params={{}} renderTree={{...}} segmentPath={[...]} ...>
+                <SegmentViewNode type="page" pagePath="(marketing...">
+                  <SegmentTrieNode>
+                  <HomePage>
+                    <Hero>
+                      <section ref={{current:null}} onMouseMove={function handleMouseMove} ...>
+                        <div>
+                        <Container className="relative z-10">
+                          <div className="mx-auto w-...">
+                            <div className="grid items...">
+                              <div className="min-w-0 ma...">
+                                <div>
+                                <h1>
+                                <p>
+                                <ul>
+                                <div className="mt-8 flex ...">
+                                  <button
+                                    type="button"
+                                    onClick={function onClick}
+                                    className="btn-shimmer inline-flex h-12 shrink-0 cursor-pointer items-center gap-2..."
+-                                   fdprocessedid="v7y35e"
+                                  >
+                                  ...
+                              <div className="relative m..." style={{...}}>
+                                <div className="relative r..." style={{...}}>
+                                  <div className="space-y-2.5" style={{...}}>
+                                    <div className="flex flex-...">
+                                      <div>
+                                      <div role="group" aria-label="Voice lang..." className="inline-fle...">
+                                        <button
+                                          type="button"
+                                          onClick={function onClick}
+                                          className="cursor-pointer rounded-full px-2.5 py-1 text-[11px] font-semibold..."
+-                                         fdprocessedid="kaq5t8"
+                                        >
++                                         English
+                                        <button
+                                          type="button"
+                                          onClick={function onClick}
+                                          className="cursor-pointer rounded-full px-2.5 py-1 text-[11px] font-semibold..."
+-                                         fdprocessedid="m8bqk"
+                                        >
++                                         हिन्दी
+                                        <button
+                                          type="button"
+                                          onClick={function onClick}
+                                          className="cursor-pointer rounded-full px-2.5 py-1 text-[11px] font-semibold..."
+-                                         fdprocessedid="uko3o"
+                                        >
++                                         తెలుగు
+                                    <div role="group" aria-label="Reception ..." className="flex flex-...">
+                                      <button
+                                        type="button"
+                                        onClick={function onClick}
+                                        className="flex flex-1 cursor-pointer items-center justify-center gap-1.5 roun..."
+-                                       fdprocessedid="f408wh"
+                                      >
+                                      <button
+                                        type="button"
+                                        onClick={function onClick}
+                                        className="flex flex-1 cursor-pointer items-center justify-center gap-1.5 roun..."
+-                                       fdprocessedid="7rosw"
+                                      >
+                                      <button
+                                        type="button"
+                                        onClick={function onClick}
+                                        className="flex flex-1 cursor-pointer items-center justify-center gap-1.5 roun..."
+-                                       fdprocessedid="yad228"
+                                      >
+                                      <button
+                                        type="button"
+                                        onClick={function onClick}
+                                        className="flex flex-1 cursor-pointer items-center justify-center gap-1.5 roun..."
+-                                       fdprocessedid="u48kwl"
+                                      >
+                                  <div className="my-2 flex ..." style={{...}}>
+                                    <VoiceOrb state="idle" level={0} statusLabel="AI Recepti..." ...>
+                                      <div className="relative f...">
+                                        <button
+                                          type="button"
+                                          onClick={function handleStartVoiceChat}
+                                          aria-label="AI Receptionist: Active"
+                                          className="group relative flex size-[210px] cursor-pointer items-center just..."
+-                                         fdprocessedid="p4bu8g"
+                                        >
+                                        ...
+                                  <div className="rounded-2x..." style={{...}}>
+                                    <div>
+                                    <div>
+                                    <div className="mt-3 flex ...">
+                                      <button
+                                        type="button"
+                                        onClick={function handleStartVoiceChat}
+                                        className="inline-flex h-10 flex-1 cursor-pointer items-center justify-center ..."
+-                                       fdprocessedid="jpainv"
+                                      >
+                                      <button
+                                        type="button"
+                                        onClick={function handleReplayIntro}
+                                        className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 round..."
+-                                       fdprocessedid="g5l08l"
+                                      >
+                    <Integrations>
+                      <section id="integrations" className="bg-[#FAF7F...">
+                        <Container>
+                          <div className="mx-auto w-...">
+                            <div>
+                            <div className="relative m...">
+                              <div className="grid items...">
+                                <div className="grid gap-3...">
+                                  <button
+                                    type="button"
+                                    onMouseEnter={function onMouseEnter}
+                                    onClick={function onClick}
+                                    className="flex cursor-pointer items-center gap-3.5 rounded-2xl border bg-white/95..."
+-                                   fdprocessedid="llnszn"
+                                  >
+                                  <button
+                                    type="button"
+                                    onMouseEnter={function onMouseEnter}
+                                    onClick={function onClick}
+                                    className="flex cursor-pointer items-center gap-3.5 rounded-2xl border bg-white/95..."
+-                                   fdprocessedid="nsulyr"
+                                  >
+                                  <button
+                                    type="button"
+                                    onMouseEnter={function onMouseEnter}
+                                    onClick={function onClick}
+                                    className="flex cursor-pointer items-center gap-3.5 rounded-2xl border bg-white/95..."
+-                                   fdprocessedid="uo06ia"
+                                  >
+                                  <button
+                                    type="button"
+                                    onMouseEnter={function onMouseEnter}
+                                    onClick={function onClick}
+                                    className="flex cursor-pointer items-center gap-3.5 rounded-2xl border bg-white/95..."
+-                                   fdprocessedid="56thp"
+                                  >
+                                <div>
+                                <div className="grid gap-3...">
+                                  <button
+                                    type="button"
+                                    onMouseEnter={function onMouseEnter}
+                                    onClick={function onClick}
+                                    className="flex cursor-pointer items-center gap-3.5 rounded-2xl border bg-white/95..."
+-                                   fdprocessedid="gen55"
+                                  >
+                                  <button
+                                    type="button"
+                                    onMouseEnter={function onMouseEnter}
+                                    onClick={function onClick}
+                                    className="flex cursor-pointer items-center gap-3.5 rounded-2xl border bg-white/95..."
+-                                   fdprocessedid="po5elo"
+                                  >
+                                  <button
+                                    type="button"
+                                    onMouseEnter={function onMouseEnter}
+                                    onClick={function onClick}
+                                    className="flex cursor-pointer items-center gap-3.5 rounded-2xl border bg-white/95..."
+-                                   fdprocessedid="02omvf"
+                                  >
+                            <div className="mt-8 flex ...">
+                              <button
+                                type="button"
+                                onClick={function onClick}
+                                className="btn-shimmer inline-flex h-11 cursor-pointer items-center gap-2 rounded-full..."
+-                               fdprocessedid="5jmyrf"
+                              >
+                              ...
+                    ...
+                      <Container>
+                        <div className="mx-auto w-...">
+                          <div className="grid items...">
+                            <div className="relative m...">
+                              <div className="rounded-[2...">
+                                <div>
+                                <div>
+                                <div>
+                                <div>
+                                <div className="mt-6 flex ...">
+                                  <span>
+                                  <div className="flex items...">
+                                    <button
+                                      type="button"
+                                      onClick={function onClick}
+                                      aria-label="Mute audio monitor"
+                                      className="grid size-10 cursor-pointer place-items-center rounded-full border tr..."
+-                                     fdprocessedid="nqf5st"
+                                    >
+                                    <button
+                                      type="button"
+                                      onClick={function onClick}
+                                      aria-label="End call preview"
+                                      className="grid size-10 cursor-pointer place-items-center rounded-full text-whit..."
+-                                     fdprocessedid="1v9ku"
+                                    >
+                            <div className="min-w-0">
+                              <p>
+                              <h2>
+                              <p>
+                              <ol className="mt-8 space...">
+                                <li>
+                                  <button
+                                    type="button"
+                                    onClick={function onClick}
+                                    className="flex w-full cursor-pointer items-start gap-4 rounded-2xl border p-5 tex..."
+-                                   fdprocessedid="hu1z4o"
+                                  >
+                                <li>
+                                  <button
+                                    type="button"
+                                    onClick={function onClick}
+                                    className="flex w-full cursor-pointer items-start gap-4 rounded-2xl border p-5 tex..."
+-                                   fdprocessedid="83k7j"
+                                  >
+                                <li>
+                                  <button
+                                    type="button"
+                                    onClick={function onClick}
+                                    className="flex w-full cursor-pointer items-start gap-4 rounded-2xl border p-5 tex..."
+-                                   fdprocessedid="vjrqvq"
+                                  >
+                    <CallRoutingFlow>
+                      <section id="call-routing" className="overflow-x...">
+                        <Container>
+                          <div className="mx-auto w-...">
+                            <div>
+                            <div className="relative m...">
+                              <div className="relative g...">
+                                <button
+                                  type="button"
+                                  onMouseEnter={function onMouseEnter}
+                                  onClick={function onClick}
+                                  className="relative z-10 flex cursor-pointer items-start gap-3.5 rounded-2xl border ..."
+-                                 fdprocessedid="yamy2l"
+                                >
+                                <div className="relative f...">
+                                  <svg>
+                                  <button
+                                    type="button"
+                                    onMouseEnter={function onMouseEnter}
+                                    onClick={function onClick}
+                                    className="relative z-10 flex cursor-pointer flex-col items-center rounded-3xl bor..."
+-                                   fdprocessedid="s8ovco"
+                                  >
+                                <div className="relative z...">
+                                  <button
+                                    type="button"
+                                    onMouseEnter={function onMouseEnter}
+                                    onClick={function onClick}
+                                    className="flex cursor-pointer items-start gap-3.5 rounded-2xl border p-4 text-lef..."
+-                                   fdprocessedid="dyebqr"
+                                  >
+                                  <button
+                                    type="button"
+                                    onMouseEnter={function onMouseEnter}
+                                    onClick={function onClick}
+                                    className="flex cursor-pointer items-start gap-3.5 rounded-2xl border p-4 text-lef..."
+-                                   fdprocessedid="i4l8e6"
+                                  >
+                              ...
+                    <UseCases>
+                      <section id="where-it-fits" className="border-y b...">
+                        <Container>
+                          <div className="mx-auto w-...">
+                            <p>
+                            <h2>
+                            <div role="tablist" aria-label="Use cases" className="mt-8 flex ...">
+                              <button
+                                role="tab"
+                                type="button"
+                                id="tab-new-leads"
+                                aria-selected={true}
+                                aria-controls="panel-new-leads"
+                                onClick={function onClick}
+                                className="cursor-pointer rounded-full border px-5 py-2 text-sm font-semibold whitespa..."
+-                               fdprocessedid="7g466g"
+                              >
++                               New leads
+                              <button
+                                role="tab"
+                                type="button"
+                                id="tab-old-lists"
+                                aria-selected={false}
+                                aria-controls="panel-old-lists"
+                                onClick={function onClick}
+                                className="cursor-pointer rounded-full border px-5 py-2 text-sm font-semibold whitespa..."
+-                               fdprocessedid="13e4dl"
+                              >
++                               Old lists
+                              <button
+                                role="tab"
+                                type="button"
+                                id="tab-inbound"
+                                aria-selected={false}
+                                aria-controls="panel-inbound"
+                                onClick={function onClick}
+                                className="cursor-pointer rounded-full border px-5 py-2 text-sm font-semibold whitespa..."
+-                               fdprocessedid="qha3r5"
+                              >
++                               Incoming calls
+                            <div role="tabpanel" id="panel-new-..." aria-labelledby="tab-new-leads" ...>
+                              <div className="flex flex-...">
+                                <div>
+                                  <h3>
+                                  <p>
+                                  <p>
+                                  <div className="mt-3 flex ...">
+                                    <button
+                                      type="button"
+                                      onClick={function onClick}
+                                      className="cursor-pointer rounded-full border px-3.5 py-1.5 text-xs font-semibol..."
+-                                     fdprocessedid="b6u4i"
+                                    >
++                                     Real estate
+                                    <button
+                                      type="button"
+                                      onClick={function onClick}
+                                      className="cursor-pointer rounded-full border px-3.5 py-1.5 text-xs font-semibol..."
+-                                     fdprocessedid="q5gyn"
+                                    >
++                                     Education
+                                    <button
+                                      type="button"
+                                      onClick={function onClick}
+                                      className="cursor-pointer rounded-full border px-3.5 py-1.5 text-xs font-semibol..."
+-                                     fdprocessedid="lppiyn"
+                                    >
++                                     Healthcare
+                                    <button
+                                      type="button"
+                                      onClick={function onClick}
+                                      className="cursor-pointer rounded-full border px-3.5 py-1.5 text-xs font-semibol..."
+-                                     fdprocessedid="up99pq"
+                                    >
++                                     Automobile
+                                    <button
+                                      type="button"
+                                      onClick={function onClick}
+                                      className="cursor-pointer rounded-full border px-3.5 py-1.5 text-xs font-semibol..."
+-                                     fdprocessedid="068052"
+                                    >
++                                     Financial services
+                                    <button
+                                      type="button"
+                                      onClick={function onClick}
+                                      className="cursor-pointer rounded-full border px-3.5 py-1.5 text-xs font-semibol..."
+-                                     fdprocessedid="0s5hmg"
+                                    >
++                                     Local services
+                              ...
+                    <section>
+                    <ApiSection>
+                      <section id="developers" className="bg-[#FAF7F...">
+                        <Container>
+                          <div className="mx-auto w-...">
+                            <div className="overflow-h...">
+                              <div className="grid items...">
+                                <div>
+                                  <p>
+                                  <h2>
+                                  <p>
+                                  <button
+                                    type="button"
+                                    onClick={function onClick}
+                                    className="btn-shimmer mt-7 inline-flex h-12 cursor-pointer items-center gap-2 rou..."
+-                                   fdprocessedid="bfzsur"
+                                  >
+                                ...
+                    ...
+                      <Container>
+                        <div className="mx-auto w-...">
+                          <div>
+                          <div className="mx-auto mt...">
+                            <div className="grid items...">
+                              <div className="flex flex-...">
+                                <div>
+                                  <p>
+                                  <div className="mt-3 flex ...">
+                                    <button
+                                      type="button"
+                                      onClick={function onClick}
+                                      className="cursor-pointer rounded-full border px-4 py-2 text-xs font-semibold wh..."
+-                                     fdprocessedid="4ydvup"
+                                    >
++                                     Clinic Desk
+                                    <button
+                                      type="button"
+                                      onClick={function onClick}
+                                      className="cursor-pointer rounded-full border px-4 py-2 text-xs font-semibold wh..."
+-                                     fdprocessedid="o5hmg"
+                                    >
++                                     D2C Support
+                                    <button
+                                      type="button"
+                                      onClick={function onClick}
+                                      className="cursor-pointer rounded-full border px-4 py-2 text-xs font-semibold wh..."
+-                                     fdprocessedid="40pseu"
+                                    >
++                                     Enterprise Sales
+                                ...
+                              <div className="flex flex-...">
+                                <div>
+                                <div className="mt-6 borde...">
+                                  <button
+                                    type="button"
+                                    onClick={function onClick}
+                                    className="btn-shimmer flex h-12 w-full cursor-pointer items-center justify-center..."
+-                                   fdprocessedid="9i4atl"
+                                  >
+                    ...
+                ...
+              ...
+
+
+
+    at button (<anonymous>:null:null)
+    at Hero (frontend/src/components/sections/hero.tsx:617:15)
+    at HomePage (frontend/src/app/(marketing)/page.tsx:23:7)
+
+## Code Frame
+  615 |
+  616 |             <div className="mt-8 flex flex-wrap items-center gap-3.5">
+> 617 |               <button
+      |               ^
+  618 |                 type="button"
+  619 |                 onClick={() => openModal({ type: "start-free" })}
+  620 |                 className="btn-shimmer inline-flex h-12 shrink-0 cursor-pointer items-center gap-2 rounded-full bg-[#1668E3] px-7 text-sm font-semibold whitespace-nowrap text-white shadow-[0_16px_32px_-12px_rgba(22,104,227,0.65)] transition-colors hover:bg-[#0F52BA]"
+
+Next.js version: 16.4.6 (Turbopack)

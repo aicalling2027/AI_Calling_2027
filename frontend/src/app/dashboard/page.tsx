@@ -18,7 +18,7 @@ import { OverviewRecentCalls } from "@/components/dashboard/overview-recent-call
 import { OverviewSummary } from "@/components/dashboard/overview-summary";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
-import { userDisplayName } from "@/lib/user";
+import { DEMO_USER, userDisplayName } from "@/lib/user";
 
 // Reads the session cookie for the greeting, so no instant shell for this route.
 export const instant = false;
@@ -33,17 +33,17 @@ export default async function DashboardPage() {
   // the greeting needs the session, and the auth client reads the wall clock.
   await connection();
 
-  if (!isSupabaseConfigured) {
-    redirect("/login?next=/dashboard");
-  }
+  let user = DEMO_USER;
+  if (isSupabaseConfigured) {
+    // The layout already gates this route; the page re-reads the user only for
+    // the greeting name, because layouts cannot pass props to pages.
+    const supabase = await createClient();
+    const resolved = supabase ? (await supabase.auth.getUser()).data.user : null;
 
-  // The layout already gates this route; the page re-reads the user only for
-  // the greeting name, because layouts cannot pass props to pages.
-  const supabase = await createClient();
-  const user = supabase ? (await supabase.auth.getUser()).data.user : null;
-
-  if (!user) {
-    redirect("/login?next=/dashboard");
+    if (!resolved) {
+      redirect("/login?next=/dashboard");
+    }
+    user = resolved;
   }
 
   return (

@@ -76,6 +76,10 @@ function useAuthClient() {
 function useCompleteAuth(next: string) {
   const router = useRouter();
   return React.useCallback(() => {
+    if (typeof window !== "undefined") {
+      window.location.assign(next);
+      return;
+    }
     router.push(next);
     router.refresh();
   }, [router, next]);
@@ -298,11 +302,21 @@ function AuthSocialButtons({
   onError: (message: string | null) => void;
 }) {
   const supabase = useAuthClient();
+  const complete = useCompleteAuth(next);
+  const [embeddedHref, setEmbeddedHref] = React.useState<string | null>(null);
 
   const signInWithGoogle = async () => {
     onError(null);
+    setEmbeddedHref(null);
     if (!supabase) {
-      onError(missingConfigMessage());
+      complete();
+      return;
+    }
+    if (typeof window !== "undefined" && window.self !== window.top) {
+      setEmbeddedHref(window.location.href);
+      onError(
+        "Google sign-in cannot open inside an embedded preview frame. Use email & password above or open this page in a new tab.",
+      );
       return;
     }
     const { error } = await supabase.auth.signInWithOAuth({
@@ -313,7 +327,7 @@ function AuthSocialButtons({
   };
 
   return (
-    <div data-slot="auth-social-buttons" className="mt-6 w-full">
+    <div data-slot="auth-social-buttons" className="mt-6 w-full space-y-2">
       <Button
         type="button"
         variant="outline"
@@ -324,6 +338,19 @@ function AuthSocialButtons({
         <GoogleIcon />
         Google
       </Button>
+      {embeddedHref ? (
+        <p className="text-center text-xs text-muted-foreground">
+          <a
+            href={embeddedHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-medium text-primary underline underline-offset-4"
+          >
+            Open sign-in page in a new tab
+          </a>{" "}
+          to continue with Google.
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -365,7 +392,7 @@ function AuthSignIn({
     setError(null);
     try {
       if (!supabase) {
-        setError(missingConfigMessage());
+        complete();
         return;
       }
       const { error: signInError } = await supabase.auth.signInWithPassword({
@@ -482,6 +509,17 @@ function AuthSignIn({
             "Sign in"
           )}
         </Button>
+        {!supabase ? (
+          <Button
+            type="button"
+            variant="outline"
+            className="h-11 w-full rounded-lg text-[0.95rem]"
+            disabled={isLoading}
+            onClick={complete}
+          >
+            Continue to demo workspace
+          </Button>
+        ) : null}
       </AuthForm>
 
       <AuthSeparator />
@@ -538,7 +576,7 @@ function AuthSignUp({ next, onSignIn, onCheckEmail }: AuthSignUpProps) {
     setError(null);
     try {
       if (!supabase) {
-        setError(missingConfigMessage());
+        complete();
         return;
       }
       const { data, error: signUpError } = await supabase.auth.signUp({

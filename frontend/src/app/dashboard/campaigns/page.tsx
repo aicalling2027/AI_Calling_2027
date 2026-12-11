@@ -3,6 +3,8 @@
 import Link from "next/link";
 import * as React from "react";
 import {
+  Calendar,
+  Clock,
   Megaphone,
   Pause,
   Play,
@@ -40,10 +42,15 @@ export default function CampaignsPage() {
   const [name, setName] = React.useState("");
   const [agentId, setAgentId] = React.useState(agents[0]?.id ?? "");
   const [contacts, setContacts] = React.useState(500);
-  const [schedule, setSchedule] = React.useState("10am – 6pm, Mon–Sat");
+  const [timeStart, setTimeStart] = React.useState("10:00");
+  const [timeEnd, setTimeEnd] = React.useState("18:00");
+  const [selectedDays, setSelectedDays] = React.useState<string[]>(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]);
+  const [holidays, setHolidays] = React.useState<string[]>([]);
+  const [holidayInput, setHolidayInput] = React.useState("");
   const [fileLabel, setFileLabel] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const fileRef = React.useRef<HTMLInputElement>(null);
+  const [dragOver, setDragOver] = React.useState(false);
 
   const filtered = campaigns.filter((campaign) => {
     const matchesFilter = filter === "All" || campaign.status === filter;
@@ -60,9 +67,7 @@ export default function CampaignsPage() {
   const totalLeads = campaigns.reduce((sum, campaign) => sum + campaign.leads, 0);
   const running = campaigns.filter((campaign) => campaign.status === "Running").length;
 
-  const readCsv = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
+  const handleFile = (file: File) => {
     const reader = new FileReader();
     reader.onload = () => {
       const lines = String(reader.result ?? "")
@@ -70,10 +75,60 @@ export default function CampaignsPage() {
         .filter((line) => line.trim().length > 0);
       setContacts(Math.max(1, lines.length - 1));
       setFileLabel(file.name);
-      event.target.value = "";
     };
     reader.readAsText(file);
   };
+
+  const readCsv = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    handleFile(file);
+    event.target.value = "";
+  };
+
+  const handleDrop = (event: React.DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    setDragOver(false);
+    const file = event.dataTransfer.files?.[0];
+    if (file && (file.name.endsWith(".csv") || file.type === "text/csv")) {
+      handleFile(file);
+    }
+  };
+
+  const handleDragOver = (event: React.DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    setDragOver(true);
+  };
+
+  const handleDragLeave = (event: React.DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    setDragOver(false);
+  };
+
+  const ALL_DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
+
+  const toggleDay = (day: string) => {
+    setSelectedDays((prev) =>
+      prev.includes(day) ? prev.filter((d) => d !== day) : [...prev, day],
+    );
+  };
+
+  const formatTime12h = (time: string) => {
+    if (!time) return "";
+    const [h, m] = time.split(":").map(Number);
+    const ampm = h >= 12 ? "pm" : "am";
+    const hour = h % 12 || 12;
+    return `${hour}${ampm}`;
+  };
+
+  const buildSchedule = React.useCallback(() => {
+    const startLabel = formatTime12h(timeStart);
+    const endLabel = formatTime12h(timeEnd);
+    const timePart = startLabel && endLabel ? `${startLabel} – ${endLabel}` : "Anytime";
+    const dayPart = selectedDays.length === 7 ? "Daily" : selectedDays.length === 0 ? "" : selectedDays.join("–");
+    const holidayPart = holidays.length > 0 ? ` (excl. ${holidays.length} holiday${holidays.length > 1 ? "s" : ""})` : "";
+    return `${timePart}${dayPart ? `, ${dayPart}` : ""}${holidayPart}`;
+  }, [timeStart, timeEnd, selectedDays, holidays]);
 
   const create = () => {
     if (!name.trim()) {
@@ -84,9 +139,15 @@ export default function CampaignsPage() {
       setError("Add at least one contact.");
       return;
     }
-    addCampaign({ name: name.trim(), agentId, contacts, schedule });
+    const scheduleText = buildSchedule();
+    addCampaign({ name: name.trim(), agentId, contacts, schedule: scheduleText });
     setName("");
     setContacts(500);
+    setTimeStart("10:00");
+    setTimeEnd("18:00");
+    setSelectedDays(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]);
+    setHolidays([]);
+    setHolidayInput("");
     setFileLabel(null);
     setError(null);
     setOpen(false);
@@ -313,31 +374,40 @@ export default function CampaignsPage() {
         </Field>
         <Field
           label="Contacts"
-          hint="Upload a CSV (name, phone) or type the count."
           htmlFor="campaign-contacts"
         >
-          <div className="flex gap-2">
-            <TextInput
-              id="campaign-contacts"
-              type="number"
-              min={1}
-              value={contacts}
-              onChange={(event) => setContacts(Number(event.target.value))}
-            />
-            <input
-              ref={fileRef}
-              type="file"
-              accept=".csv,text/csv"
-              onChange={readCsv}
-              className="sr-only"
-            />
+          <input
+            ref={fileRef}
+            type="file"
+            accept=".csv,text/csv"
+            onChange={readCsv}
+            className="sr-only"
+          />
+          <div
+            onDrop={handleDrop}
+            onDragOver={handleDragOver}
+            onDragLeave={handleDragLeave}
+            onClick={() => fileRef.current?.click()}
+            className={
+              dragOver
+                ? "flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-cobalt bg-cobalt-tint/30 px-6 py-8 transition-colors"
+                : "flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-line bg-mist-soft px-6 py-8 transition-colors hover:border-cobalt/40 hover:bg-cobalt-tint/10"
+            }
+          >
+            <div className="mb-3 grid size-12 place-items-center rounded-full bg-cobalt-tint/50">
+              <Upload className="size-5 text-cobalt-deep" />
+            </div>
+            <p className="text-sm font-semibold text-ink">Drag and drop your CSV file</p>
+            <p className="mt-0.5 text-xs text-ink-soft/80">or click to browse</p>
             <button
               type="button"
-              onClick={() => fileRef.current?.click()}
-              className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 text-xs font-medium text-ink-soft transition-colors hover:text-ink"
+              onClick={(event) => {
+                event.stopPropagation();
+                fileRef.current?.click();
+              }}
+              className="mt-3 inline-flex h-9 items-center gap-1.5 rounded-lg bg-cobalt px-4 text-xs font-medium text-white transition-colors hover:bg-cobalt-deep"
             >
-              <Upload className="size-3.5" />
-              CSV
+              Select CSV File
             </button>
           </div>
         </Field>
@@ -345,14 +415,133 @@ export default function CampaignsPage() {
           <p className="rounded-lg bg-mist px-2.5 py-1.5 text-[11px] text-ink-soft">
             Loaded {fileLabel} · {contacts} contacts detected
           </p>
-        ) : null}
-        <Field label="Calling window" htmlFor="campaign-schedule">
+        ) : (
           <TextInput
-            id="campaign-schedule"
-            value={schedule}
-            onChange={(event) => setSchedule(event.target.value)}
+            id="campaign-contacts"
+            type="number"
+            min={1}
+            value={contacts}
+            onChange={(event) => setContacts(Number(event.target.value))}
+            placeholder="Or type the contact count"
           />
-        </Field>
+        )}
+        {/* Section 1: Time range picker */}
+        <div className="space-y-1.5">
+          <label className="block text-xs font-semibold text-ink">Calling window</label>
+          <div className="flex items-center gap-2">
+            <div className="relative flex-1">
+              <Clock
+                aria-hidden
+                className="pointer-events-none absolute right-2.5 top-1/2 size-4 -translate-y-1/2 text-ink-soft/70"
+              />
+              <input
+                type="time"
+                value={timeStart}
+                onChange={(event) => setTimeStart(event.target.value)}
+                className="h-9 w-full rounded-lg border border-line bg-surface px-2.5 pr-8 text-sm text-ink outline-none transition-colors focus-visible:border-cobalt focus-visible:ring-3 focus-visible:ring-cobalt/15"
+              />
+            </div>
+            <span className="text-xs text-ink-soft">to</span>
+            <div className="relative flex-1">
+              <Clock
+                aria-hidden
+                className="pointer-events-none absolute right-2.5 top-1/2 size-4 -translate-y-1/2 text-ink-soft/70"
+              />
+              <input
+                type="time"
+                value={timeEnd}
+                onChange={(event) => setTimeEnd(event.target.value)}
+                className="h-9 w-full rounded-lg border border-line bg-surface px-2.5 pr-8 text-sm text-ink outline-none transition-colors focus-visible:border-cobalt focus-visible:ring-3 focus-visible:ring-cobalt/15"
+              />
+            </div>
+          </div>
+          <p className="text-xs text-ink-soft/80">
+            Only dial between these hours (campaign timezone). Leave empty to dial anytime.
+          </p>
+        </div>
+
+        {/* Section 2: Day selector */}
+        <div className="space-y-1.5">
+          <label className="block text-xs font-semibold text-ink">Calling days</label>
+          <div className="grid grid-cols-7 gap-1.5">
+            {ALL_DAYS.map((day) => {
+              const active = selectedDays.includes(day);
+              return (
+                <button
+                  key={day}
+                  type="button"
+                  onClick={() => toggleDay(day)}
+                  className={
+                    active
+                      ? "h-9 rounded-lg border border-cobalt/30 bg-cobalt-tint text-xs font-semibold text-cobalt-deep transition-colors hover:bg-cobalt-tint/70"
+                      : "h-9 rounded-lg border border-line bg-surface text-xs font-medium text-ink-soft transition-colors hover:text-ink"
+                  }
+                >
+                  {day}
+                </button>
+              );
+            })}
+          </div>
+          <p className="text-xs text-ink-soft/80">
+            {selectedDays.length === 7
+              ? "Dials any day of the week."
+              : selectedDays.length === 0
+                ? "No days selected."
+                : `Dials on ${selectedDays.join(", ")}.`}
+          </p>
+        </div>
+
+        {/* Section 3: Holidays picker */}
+        <div className="space-y-1.5">
+          <label className="block text-xs font-semibold text-ink">Holidays — never call on</label>
+          <div className="flex gap-2">
+            <div className="relative flex-1">
+              <Calendar
+                aria-hidden
+                className="pointer-events-none absolute right-2.5 top-1/2 size-4 -translate-y-1/2 text-ink-soft/70"
+              />
+              <input
+                type="date"
+                value={holidayInput}
+                onChange={(event) => setHolidayInput(event.target.value)}
+                className="h-9 w-full rounded-lg border border-line bg-surface px-2.5 pr-8 text-sm text-ink outline-none transition-colors focus-visible:border-cobalt focus-visible:ring-3 focus-visible:ring-cobalt/15"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                if (holidayInput && !holidays.includes(holidayInput)) {
+                  setHolidays((prev) => [...prev, holidayInput]);
+                }
+                setHolidayInput("");
+              }}
+              className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 text-xs font-medium text-ink-soft transition-colors hover:text-ink"
+            >
+              <Plus className="size-3.5" />
+              Add
+            </button>
+          </div>
+          {holidays.length > 0 ? (
+            <div className="flex flex-wrap gap-1.5">
+              {holidays.map((date) => (
+                <span
+                  key={date}
+                  className="inline-flex items-center gap-1 rounded-md bg-mist px-2 py-1 text-[11px] text-ink-soft"
+                >
+                  {new Date(date).toLocaleDateString("en-IN", { day: "2-digit", month: "2-digit", year: "numeric" })}
+                  <button
+                    type="button"
+                    onClick={() => setHolidays((prev) => prev.filter((d) => d !== date))}
+                    className="text-ink-soft/60 transition-colors hover:text-destructive"
+                    aria-label={`Remove ${date}`}
+                  >
+                    ×
+                  </button>
+                </span>
+              ))}
+            </div>
+          ) : null}
+        </div>
         {error ? (
           <p role="alert" className="text-xs text-destructive">
             {error}

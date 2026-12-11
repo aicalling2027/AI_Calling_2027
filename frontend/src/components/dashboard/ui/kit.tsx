@@ -297,7 +297,7 @@ export function Modal({
             type="button"
             onClick={onClose}
             aria-label="Close dialog"
-            className="rounded-md p-1 text-ink-soft transition-colors hover:bg-mist hover:text-ink"
+            className="rounded-md p-1 text-cobalt transition-colors hover:bg-cobalt-tint hover:text-cobalt-deep"
           >
             <span aria-hidden className="text-lg leading-none">×</span>
           </button>

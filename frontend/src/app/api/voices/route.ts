@@ -2,6 +2,7 @@ import { connection, NextResponse } from "next/server";
 
 import { apiFetch } from "@/lib/api/aotms";
 import { apiBaseLabel, apiBaseUrl } from "@/lib/api/base-url";
+import { isExternalBackendConfigured, mockListVoices } from "@/lib/api/mock-backend";
 import { failure, type FailureScope } from "@/lib/api/respond";
 import { guardSession } from "@/lib/api/session";
 
@@ -46,6 +47,13 @@ export async function GET(request: Request) {
   const query = include.length
     ? `?${include.map((id) => `include=${encodeURIComponent(id)}`).join("&")}`
     : "";
+
+  if (!isExternalBackendConfigured()) {
+    return NextResponse.json<VoicePayload>({
+      items: mockListVoices(include),
+      source: "live",
+    });
+  }
 
   try {
     // The service reads the provider's library on a cache of its own, so this

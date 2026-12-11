@@ -3,6 +3,7 @@ import { connection, NextResponse } from "next/server";
 import { ApiError } from "@/lib/api/aotms";
 import { apiBaseLabel, apiBaseUrl } from "@/lib/api/base-url";
 import { listEmployees } from "@/lib/api/employees";
+import { isExternalBackendConfigured } from "@/lib/api/mock-backend";
 
 /**
  * Can this deployment reach the FastAPI backend?
@@ -24,6 +25,18 @@ export async function GET(request: Request) {
   const base = apiBaseUrl();
   const started = Date.now();
   const deep = new URL(request.url).searchParams.get("deep") === "1";
+
+  if (!isExternalBackendConfigured()) {
+    return NextResponse.json({
+      ok: true,
+      mode: "local-demo",
+      base: "in-memory-mock",
+      status: 200,
+      latencyMs: Date.now() - started,
+      backend: { status: "ok", mode: "demo" },
+      ...(deep ? { employees: await probeEmployees() } : {}),
+    });
+  }
 
   try {
     const response = await fetch(`${base}/health`, {
