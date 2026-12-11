@@ -285,10 +285,17 @@ class PromptVersionOut(ORMModel):
 
 
 class EmployeeTestRequest(APIModel):
-    """Dry-run a conversation turn without placing a real call."""
+    """Dry-run a conversation turn without placing a real call.
 
-    message: str = Field(min_length=1, max_length=2000)
+    Exactly one of the three inputs drives the turn: ``greeting`` opens the
+    call, ``audio_base64`` is a recorded customer line (transcribed first),
+    and ``message`` is the same line already typed.
+    """
+
+    message: str | None = Field(default=None, max_length=2000)
     language: str | None = Field(default=None, max_length=16)
+    audio_base64: str | None = Field(default=None, max_length=8_000_000)
+    greeting: bool = False
 
 
 class EmployeeTestResponse(APIModel):
@@ -298,6 +305,12 @@ class EmployeeTestResponse(APIModel):
     provider: str
     latency_ms: int
     simulated: bool = False
+    #: What the recorder was heard saying, when the turn came in as audio.
+    transcript: str | None = None
+    #: The reply spoken aloud as a WAV data payload; absent when the voice
+    #: service could not speak it.
+    audio_base64: str | None = None
+    audio_mime: str = "audio/wav"
 
 
 class EmployeeTemplateOut(APIModel):

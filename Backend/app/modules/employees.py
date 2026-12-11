@@ -781,6 +781,41 @@ def agent_config(db: Session, employee: Employee, organization: Organization) ->
     }
 
 
+#: The console is a live conversation, so the reply has to follow the caller
+#: rather than the employee's configured default language. The language is
+#: named per turn as well: models drift back to the script's language otherwise.
+_MIRROR_LANGUAGE_RULE = (
+    "The caller may speak any language. Reply only in the language of the "
+    "caller's latest message, even when it differs from your default, and "
+    "never mix languages or scripts in one reply."
+)
+
+#: The call opens in English regardless of the employee's default language;
+#: from the first customer line onwards, replies mirror the caller.
+_GREETING_RULE = (
+    "The call is just starting and you speak first. Greet the caller in "
+    "English with one short sentence, in character. Say nothing after the "
+    "greeting and end there."
+)
+
+
+def _speak_test_reply(text: str, language: str) -> str | None:
+    """Speak one reply through Bulbul; an unavailable voice is not a dead turn.
+
+    The console can still print the reply, so a synthesis failure leaves the
+    audio out instead of failing the conversation. The API key problem, if any,
+    has already surfaced through the chat call above.
+    """
+    result = sarvam.synthesize(text, language=language)
+    if not result.ok:
+        logger.warning("test call reply was not spoken: %s", result.error)
+        return None
+    audios = result.data.get("audios")
+    if isinstance(audios, list) and audios:
+        return str(audios[0])
+    return None
+
+
 def test_employee(
     db: Session,
     employee: Employee,
@@ -790,12 +825,45 @@ def test_employee(
     """Dry-run one conversation turn - no telephony, no credits consumed."""
     started = time.perf_counter()
     config = agent_config(db, employee, organization)
-    language = payload.language or employee.default_language
+
+    transcript: str | None = None
+    language = payload.language
+
+    if payload.audio_base64:
+        # ``unknown`` asks Saarika to detect the caller's language itself,
+        # which is the only way "any language" can hold without a picker.
+        heard = sarvam.transcribe(payload.audio_base64, language=payload.language or "unknown")
+        sarvam.raise_for_failure(heard, action="transcribe the test audio")
+        transcript = str(heard.data.get("transcript") or "").strip()
+        if not transcript:
+            raise ValidationError(
+                "The recording held no clear speech. Try again, a little closer to the microphone.",
+                details={"provider": "aotms"},
+            )
+        language = str(heard.data.get("language_code") or "").strip() or None
+
+    message = (payload.message or transcript or "").strip()
+
+    if payload.greeting:
+        system_prompt = f"{config['system_prompt']}\n{_GREETING_RULE}"
+        user_message = "Start the call."
+        language = "en-IN"
+    else:
+        if not message:
+            raise ValidationError("Say something first.", details={"field": "message"})
+        # A typed line arrives without a tag; its script is the signal.
+        language = language or sarvam.guess_language(message)
+        spoken = SUPPORTED_LANGUAGES.get(language, "English")
+        system_prompt = (
+            f"{config['system_prompt']}\n{_MIRROR_LANGUAGE_RULE}\n"
+            f"The caller's latest message is in {spoken}. Reply only in {spoken}."
+        )
+        user_message = message
 
     response = sarvam.generate_reply(
-        system_prompt=config["system_prompt"],
+        system_prompt=system_prompt,
         history=[],
-        user_message=payload.message,
+        user_message=user_message,
         model=employee.model,
         temperature=employee.temperature,
         max_tokens=employee.max_tokens,
@@ -815,13 +883,20 @@ def test_employee(
             details={"provider": "aotms", "status_code": response.status_code},
         )
 
+    # Speak in the language the caller used (detected from the recording or
+    # named by the request); a typed line has no tag, so its script decides.
+    spoken_language = language or sarvam.guess_language(content)
+    audio = None if response.simulated else _speak_test_reply(content, spoken_language)
+
     return EmployeeTestResponse(
         reply=content,
-        language=language,
+        language=spoken_language,
         model=employee.model or DEFAULT_MODEL,
         provider="offline" if response.simulated else "sarvam",
         latency_ms=latency_ms,
         simulated=response.simulated,
+        transcript=transcript,
+        audio_base64=audio,
     )
 
 

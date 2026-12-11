@@ -8,6 +8,7 @@ identically in demo mode.
 
 from __future__ import annotations
 
+import base64
 import random
 from typing import Any
 
@@ -54,12 +55,23 @@ def auth_failure_message() -> str:
     )
 
 
+def quota_failed(result: ProviderResponse) -> bool:
+    """True when the account behind the key has no credits left."""
+    if result.ok:
+        return False
+    if result.status_code == 402:
+        return True
+    return "insufficient_quota" in (result.error or "").lower()
+
+
 def raise_for_failure(result: ProviderResponse, *, action: str) -> None:
     """Turn a failed call into the right API error.
 
     A rejected credential is a configuration problem (503), not a provider
     outage (502), and the two get different fixes - so they must not collapse
-    into one message. ``result.error`` is already sanitised by the transport.
+    into one message. An exhausted balance is also operator action ("top up"),
+    so it gets its own sentence rather than "Sarvam could not ...".
+    ``result.error`` is already sanitised by the transport.
     """
     if result.ok:
         return
@@ -67,6 +79,16 @@ def raise_for_failure(result: ProviderResponse, *, action: str) -> None:
         raise ProviderNotConfiguredError(
             auth_failure_message(),
             details={"provider": PROVIDER, "status_code": result.status_code},
+        )
+    if quota_failed(result):
+        raise ProviderError(
+            "The Sarvam account has no credits left, so the reply could not be "
+            "generated. Top up the Sarvam balance (or switch SARVAM_API_KEY), then try again.",
+            details={
+                "provider": PROVIDER,
+                "status_code": result.status_code,
+                "error": sanitize(result.error),
+            },
         )
     raise ProviderError(
         f"Sarvam could not {action}.",
@@ -76,6 +98,25 @@ def raise_for_failure(result: ProviderResponse, *, action: str) -> None:
             "error": sanitize(result.error),
         },
     )
+
+
+#: Chat model ids the provider currently accepts. Employee rows carry product
+#: model ids (``sarvam-m`` and friends) that the API may retire; anything not
+#: on this list is sent as the closest supported model instead of failing with
+#: "model has been deprecated". The conversations variant answers directly -
+#: the plain 105b spends the whole token budget on hidden reasoning and returns
+#: an empty visible reply.
+_SUPPORTED_CHAT_MODELS = ("sarvam-105b-conversations", "sarvam-105b")
+
+
+def _chat_model(model: str | None) -> str:
+    candidate = (model or "").strip()
+    if candidate in _SUPPORTED_CHAT_MODELS:
+        return candidate
+    configured = (settings.sarvam_chat_model or "").strip()
+    if configured in _SUPPORTED_CHAT_MODELS:
+        return configured
+    return _SUPPORTED_CHAT_MODELS[0]
 
 
 def _url(path: str) -> str:
@@ -98,7 +139,7 @@ def chat_completion(
         return simulated(PROVIDER, {"content": offline_reply(messages, language=language)})
 
     body: dict[str, Any] = {
-        "model": model or settings.sarvam_chat_model,
+        "model": _chat_model(model),
         "messages": messages,
         "temperature": temperature,
         "max_tokens": max_tokens,
@@ -175,24 +216,46 @@ def synthesize(
 def transcribe(
     audio_base64: str, *, language: str | None = None, filename: str = "audio.wav"
 ) -> ProviderResponse:
-    """Transcribe a recorded utterance (base64 payload)."""
+    """Transcribe a recorded utterance (base64 payload).
+
+    The endpoint takes a multipart upload rather than a JSON field, so the clip
+    is decoded here and sent as ``file``. ``language="unknown"`` asks Saarika to
+    detect the language itself.
+    """
     if not configured():
         return simulated(PROVIDER, {"transcript": "", "language_code": language or DEFAULT_LANGUAGE})
 
-    body = {
-        "model": settings.sarvam_stt_model,
-        "language_code": language or DEFAULT_LANGUAGE,
-        "audio_base64": audio_base64,
-        "filename": filename,
-    }
-    return request_json(
+    try:
+        clip = base64.b64decode(audio_base64)
+    except (ValueError, TypeError) as exc:
+        raise ProviderError(
+            "The recording could not be decoded.",
+            details={"provider": PROVIDER, "error": sanitize(str(exc))},
+        ) from exc
+    if not clip:
+        raise ProviderError(
+            "The recording was empty.",
+            details={"provider": PROVIDER},
+        )
+
+    # No Content-Type here: httpx must write the multipart boundary itself.
+    headers = {"api-subscription-key": settings.sarvam_api_key}
+    result = request_json(
         "POST",
         _url("/speech-to-text"),
         provider=PROVIDER,
-        headers=_headers(),
-        json_body=body,
+        headers=headers,
+        data={
+            "model": settings.sarvam_stt_model,
+            "language_code": language or DEFAULT_LANGUAGE,
+        },
+        files={"file": (filename, clip, "audio/wav")},
         timeout=float(settings.sarvam_timeout_seconds),
     )
+    if result.ok:
+        result.data.setdefault("transcript", "")
+        result.data.setdefault("language_code", language or DEFAULT_LANGUAGE)
+    return result
 
 
 # ---------------------------------------------------------------------------

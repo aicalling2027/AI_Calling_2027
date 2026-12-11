@@ -27,6 +27,7 @@ from app.api.v1 import (
     leads,
     organizations,
     phone_numbers,
+    sheets,
     training,
     voices,
     webhooks,
@@ -47,6 +48,7 @@ api_router.include_router(employees.router)
 api_router.include_router(phone_numbers.router)
 api_router.include_router(leads.router)
 api_router.include_router(leads.followups)
+api_router.include_router(sheets.router)
 api_router.include_router(campaigns.router)
 api_router.include_router(calls.router)
 api_router.include_router(conversations.router)
