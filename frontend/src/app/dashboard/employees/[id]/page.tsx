@@ -29,12 +29,13 @@ import {
   TextInput,
 } from "@/components/dashboard/ui/kit";
 import { InstantLeadPanel } from "@/components/dashboard/instant-lead-panel";
+import { EmployeeTestCall } from "@/components/dashboard/employee-test-call";
+import { LeadIntegrations } from "@/components/dashboard/lead-integrations";
 import { VoicePicker } from "@/components/dashboard/voice-picker";
 import { useWorkspace } from "@/components/dashboard/workspace-store";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import {
-  AGENT_ACTIONS,
   type Agent,
   type AgentStatus,
   LANGUAGES,
@@ -197,10 +198,6 @@ function EmployeeWorkspace({ agent }: { agent: Agent }) {
     closingRules !== (agent.closingRules ?? "") ||
     prompt !== (agent.prompt ?? "");
 
-  const spokenWords =
-    wordsIn(greeting) + wordsIn(description) + wordsIn(objectives) + wordsIn(closingLine);
-  const spokenSeconds = Math.max(1, Math.round(spokenWords / 2.5));
-
   const saveScript = () => {
     store.updateAgent(agent.id, {
       greeting,
@@ -281,13 +278,19 @@ function EmployeeWorkspace({ agent }: { agent: Agent }) {
               <Phone aria-hidden />
               Instant lead
             </Link>
-            <Link
-              href={`/dashboard/talk?agent=${agent.id}`}
+            <button
+              type="button"
+              onClick={() => {
+                setTab("script");
+                setTimeout(() => {
+                  document.getElementById("test-call")?.scrollIntoView({ block: "center", behavior: "smooth" });
+                }, 50);
+              }}
               className={buttonVariants({ variant: "outline", size: "lg" })}
             >
               <Zap aria-hidden />
               Test call
-            </Link>
+            </button>
             <button
               type="button"
               onClick={() =>
@@ -438,9 +441,7 @@ function EmployeeWorkspace({ agent }: { agent: Agent }) {
               <h2 className="text-sm font-semibold text-ink">What this employee can do</h2>
               <div className="mt-3 flex flex-wrap gap-1.5">
                 {agent.actions.length === 0 ? (
-                  <p className="text-xs text-ink-soft">
-                    No actions yet. Add them in the Actions tab.
-                  </p>
+                  <p className="text-xs text-ink-soft">No actions set.</p>
                 ) : (
                   agent.actions.map((action) => (
                     <Badge key={action} variant="secondary">
@@ -647,69 +648,18 @@ function EmployeeWorkspace({ agent }: { agent: Agent }) {
           </section>
 
           <aside className="space-y-4">
-            <section className="rounded-xl border border-line bg-surface p-4">
+            <section id="test-call" className="rounded-xl border border-line bg-surface p-4">
               <div className="flex items-center justify-between gap-2">
-                <h2 className="text-sm font-semibold text-ink">How the call reads</h2>
+                <h2 className="text-sm font-semibold text-ink">Test call</h2>
                 <Badge variant={scriptDirty ? "warning" : "success"}>
                   {scriptDirty ? "Unsaved" : "Saved"}
                 </Badge>
               </div>
               <p className="mt-0.5 text-xs text-ink-soft">
-                {agent.name} speaks {agent.defaultLanguage} in {agent.voice}.
+                {agent.name} greets in English, then answers in whichever language the caller uses.
               </p>
-              <ol className="mt-3 space-y-2">
-                {[
-                  { label: "Intro", text: greeting },
-                  { label: "Description", text: description },
-                  { label: "Objectives", text: objectives },
-                  { label: "Rules", text: rules },
-                  { label: "Ending", text: closingLine },
-                ].map((part) => (
-                  <li key={part.label} className="rounded-lg bg-mist-soft/60 px-2.5 py-2">
-                    <p className="text-[10px] font-semibold uppercase tracking-wide text-ink-soft">
-                      {part.label}
-                    </p>
-                    <p
-                      className={cn(
-                        "mt-0.5 whitespace-pre-line text-[11px] leading-relaxed",
-                        part.text.trim() ? "text-ink" : "text-ink-soft/70",
-                      )}
-                    >
-                      {part.text.trim() || "Not written yet."}
-                    </p>
-                  </li>
-                ))}
-              </ol>
-              <p className="mt-3 flex items-center justify-between text-[11px] text-ink-soft">
-                <span>{spokenWords} words spoken</span>
-                <span>≈ {spokenSeconds} s</span>
-              </p>
-              <Link
-                href={`/dashboard/talk?agent=${agent.id}`}
-                className={buttonVariants({ variant: "outline", size: "sm", className: "mt-3 w-full" })}
-              >
-                <Phone aria-hidden />
-                Run a test call
-              </Link>
-            </section>
-
-            <section className="rounded-xl border border-line bg-cream/60 p-4">
-              <h2 className="text-xs font-semibold text-ink">Bounds the call cannot cross</h2>
-              <p className="mt-1 text-[11px] leading-relaxed text-ink-soft">
-                {agent.actions.length > 0
-                  ? `It may only ${agent.actions.join(", ").toLowerCase()} — anything else is refused mid-call.`
-                  : "No actions are allowed yet, so the call can only talk and take notes."}
-              </p>
-              <div className="mt-2 flex flex-wrap gap-1.5">
-                {agent.outcomes.length > 0 ? (
-                  agent.outcomes.map((outcome) => (
-                    <Badge key={outcome} variant="outline">
-                      {outcome}
-                    </Badge>
-                  ))
-                ) : (
-                  <span className="text-[11px] text-ink-soft">No outcomes chosen yet.</span>
-                )}
+              <div className="mt-3">
+                <EmployeeTestCall agent={agent} />
               </div>
             </section>
           </aside>
@@ -823,50 +773,7 @@ function EmployeeWorkspace({ agent }: { agent: Agent }) {
         </section>
       ) : null}
 
-      {tab === "actions" ? (
-        <section className="rounded-xl border border-line bg-surface p-4">
-          <h2 className="text-sm font-semibold text-ink">Allowed actions</h2>
-          <p className="mt-0.5 text-xs text-ink-soft">
-            What the employee may do mid-call. Anything not selected is refused.
-          </p>
-          <div className="mt-4 grid gap-2 sm:grid-cols-2">
-            {AGENT_ACTIONS.map((action) => {
-              const enabled = agent.actions.includes(action);
-              return (
-                <button
-                  key={action}
-                  type="button"
-                  aria-pressed={enabled}
-                  onClick={() =>
-                    store.updateAgent(agent.id, {
-                      actions: enabled
-                        ? agent.actions.filter((item) => item !== action)
-                        : [...agent.actions, action],
-                    })
-                  }
-                  className={cn(
-                    "flex items-center justify-between gap-2 rounded-lg border px-3 py-2.5 text-left text-xs font-medium transition-colors",
-                    enabled
-                      ? "border-cobalt/40 bg-cobalt-tint/50 text-cobalt-deep"
-                      : "border-line bg-surface text-ink-soft hover:border-cobalt/30 hover:text-ink",
-                  )}
-                >
-                  {action}
-                  <span
-                    aria-hidden
-                    className={cn(
-                      "grid size-5 place-items-center rounded-full border",
-                      enabled ? "border-cobalt bg-cobalt text-white" : "border-line text-transparent",
-                    )}
-                  >
-                    <Check className="size-3" />
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </section>
-      ) : null}
+      {tab === "actions" ? <LeadIntegrations /> : null}
 
       {tab === "outcomes" ? (
         <section className="rounded-xl border border-line bg-surface p-4">

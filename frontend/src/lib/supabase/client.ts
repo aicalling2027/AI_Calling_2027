@@ -18,6 +18,12 @@ let browserClient: SupabaseClient | undefined;
  */
 export function createClient(): SupabaseClient | null {
   if (!isSupabaseConfigured) return null;
-  browserClient ??= createBrowserClient(supabaseUrl, supabasePublishableKey);
+  const isHttps =
+    typeof window !== "undefined" && window.location.protocol === "https:";
+  browserClient ??= createBrowserClient(supabaseUrl, supabasePublishableKey, {
+    cookieOptions: isHttps
+      ? { sameSite: "none", secure: true, partitioned: true }
+      : undefined,
+  });
   return browserClient;
 }

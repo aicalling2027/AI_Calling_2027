@@ -34,6 +34,12 @@ export const NUMBERS_SCOPE: FailureScope = {
   message: "The phone number service is unavailable. Try again in a moment.",
 };
 
+export const INTEGRATIONS_SCOPE: FailureScope = {
+  tag: "integrations",
+  code: "integrations_unavailable",
+  message: "The integrations service is unavailable. Try again in a moment.",
+};
+
 export function failure(error: unknown, scope: FailureScope = EMPLOYEE_SCOPE): NextResponse {
   if (error instanceof ApiError) {
     const upstreamAuth = error.status === 401 || error.status === 403;

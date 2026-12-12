@@ -86,6 +86,13 @@ class Settings(BaseSettings):
     celery_result_backend: str = "redis://localhost:6379/2"
     celery_task_always_eager: bool = True
 
+    # -- Google Sheets auto-sync -------------------------------------------
+    #: In-process poll for sheet sources marked "auto sync". It lives in the API
+    #: process because ``python app.py`` runs without Celery beat. Set false on
+    #: all but one worker when scaling horizontally.
+    sheets_autosync_enabled: bool = True
+    sheets_autosync_tick_seconds: int = 60
+
     # -- Cartesia (voice library and speech) -------------------------------
     #: Pays for the voice library and every preview sample. A rejected key is a
     #: configuration problem, so the API answers 503 rather than 502.
@@ -106,9 +113,9 @@ class Settings(BaseSettings):
     # -- Sarvam AI ---------------------------------------------------------
     sarvam_api_key: str = ""
     sarvam_base_url: str = "https://api.sarvam.ai"
-    sarvam_stt_model: str = "saarika:v2"
+    sarvam_stt_model: str = "saaras:v3"
     sarvam_tts_model: str = "bulbul:v3"
-    sarvam_chat_model: str = "sarvam-m"
+    sarvam_chat_model: str = "sarvam-105b-conversations"
     sarvam_default_speaker: str = "shubh"
     sarvam_timeout_seconds: int = 30
 

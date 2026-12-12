@@ -11,7 +11,7 @@ import { Section } from "@/components/layout/section";
 import { formatDate } from "@/lib/date";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
-import { userDisplayName } from "@/lib/user";
+import { DEMO_USER, userDisplayName } from "@/lib/user";
 
 // Reads the session cookie, so the page renders per request.
 export const instant = false;
@@ -27,15 +27,15 @@ export default async function AccountPage() {
   // and a prerender pass would abort the page on it.
   await connection();
 
-  if (!isSupabaseConfigured) {
-    redirect("/login");
-  }
+  let user = DEMO_USER;
+  if (isSupabaseConfigured) {
+    const supabase = await createClient();
+    const resolved = supabase ? (await supabase.auth.getUser()).data.user : null;
 
-  const supabase = await createClient();
-  const user = supabase ? (await supabase.auth.getUser()).data.user : null;
-
-  if (!user) {
-    redirect("/login?next=/account");
+    if (!resolved) {
+      redirect("/login?next=/account");
+    }
+    user = resolved;
   }
 
   const provider = String(user.app_metadata?.provider ?? "email");

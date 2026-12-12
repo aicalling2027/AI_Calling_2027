@@ -7,9 +7,11 @@ I/O at import time, so the module is safe to import in a REPL or a doc build.
 
 from __future__ import annotations
 
+import asyncio
+import sys
 import time
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from importlib.util import find_spec
 from typing import Any
 
@@ -115,7 +117,21 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:  # noqa: ARG001
         _warn_insecure_production_defaults()
 
     logger.info("Startup complete in %.0fms", (time.perf_counter() - started) * 1000)
+
+    # Sheet auto-sync runs here because ``python app.py`` has no Celery beat.
+    # Tests start the app per-case; a polling task would outlive every test.
+    autosync_task: asyncio.Task[None] | None = None
+    if settings.sheets_autosync_enabled and "pytest" not in sys.modules:
+        from app.workers.sheet_autosync import autosync_loop
+
+        autosync_task = asyncio.create_task(autosync_loop())
+
     yield
+
+    if autosync_task is not None:
+        autosync_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await autosync_task
     logger.info("%s shutting down.", settings.app_name)
 
 

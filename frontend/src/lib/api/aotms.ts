@@ -1,4 +1,9 @@
 import { apiBaseLabel, apiBaseUrl } from "@/lib/api/base-url";
+import {
+  isExternalBackendConfigured,
+  mockApiFetch,
+  MockApiError,
+} from "@/lib/api/mock-backend";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 
@@ -305,6 +310,17 @@ function unreachable(path: string, error: unknown): ApiError {
  * on.
  */
 export async function apiFetch<T>(path: string, init: ApiRequest = {}): Promise<T> {
+  if (!isExternalBackendConfigured()) {
+    try {
+      return await mockApiFetch<T>(path, init);
+    } catch (error) {
+      if (error instanceof MockApiError) {
+        throw new ApiError(error.status, error.code, error.message, error.details);
+      }
+      throw error;
+    }
+  }
+
   const send = async (token: string) =>
     fetch(`${API_BASE}${API_PREFIX}${path}`, {
       method: init.method ?? "GET",

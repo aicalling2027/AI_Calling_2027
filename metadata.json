@@ -1,0 +1,6 @@
+{
+  "name": "AOTMS Global Pvt. Ltd. — AI voice calling for growing businesses",
+  "description": "AOTMS Global builds multilingual AI voice agents for inbound and outbound calling, so growing teams reach every lead and answer every call.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

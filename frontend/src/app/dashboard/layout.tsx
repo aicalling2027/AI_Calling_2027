@@ -5,7 +5,7 @@ import { connection } from "next/server";
 import { DashboardShell } from "@/components/dashboard/dashboard-shell";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
-import { userAvatarUrl, userDisplayName, userInitials } from "@/lib/user";
+import { DEMO_USER, userAvatarUrl, userDisplayName, userInitials } from "@/lib/user";
 
 // Reads the session cookie before the first paint, so there is no instant shell.
 export const instant = false;
@@ -27,15 +27,14 @@ export default async function DashboardLayout({
   // the request first - this tree is per-user and can never be prerendered.
   await connection();
 
-  if (!isSupabaseConfigured) {
-    redirect("/login?next=/dashboard");
-  }
-
-  const supabase = await createClient();
-  const user = supabase ? (await supabase.auth.getUser()).data.user : null;
-
-  if (!user) {
-    redirect("/login?next=/dashboard");
+  let user = DEMO_USER;
+  if (isSupabaseConfigured) {
+    const supabase = await createClient();
+    const resolved = supabase ? (await supabase.auth.getUser()).data.user : null;
+    if (!resolved) {
+      redirect("/login?next=/dashboard");
+    }
+    user = resolved;
   }
 
   return (

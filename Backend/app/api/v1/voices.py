@@ -1,5 +1,4 @@
-"""The voice library, its accents, its preview samples, importing a recording and
-the greeting.
+"""The voice library, its preview samples, importing a recording, and the greeting.
 
 Reading is deliberately unauthenticated: the dashboard picker lists the
 catalogue and plays one cached sample per voice. Preview text is fixed
@@ -24,7 +23,6 @@ from app.api.deps import Principal, require_permissions
 from app.core.constants import PREVIEW_LANGUAGE, Perm
 from app.modules import voices
 from app.schemas.voice import (
-    AccentOut,
     VoiceGreeting,
     VoiceGreetingLine,
     VoiceGreetingRequest,
@@ -113,18 +111,6 @@ def import_voice(
     language: Annotated[str, Form(description="Language the recording was made in.")] = (
         PREVIEW_LANGUAGE
     ),
-    tagline: Annotated[
-        str,
-        Form(description="A few words about the voice, up to 32 characters."),
-    ] = "",
-    accent: Annotated[
-        str,
-        Form(
-            description=(
-                "Accent id from GET /voices/accents that belongs to ``language``."
-            )
-        ),
-    ] = "",
 ) -> VoiceOut:
     """Clone one recording into a private voice of this workspace.
 
@@ -132,10 +118,7 @@ def import_voice(
     workspace's own, so the library written to is the one that key owns.
 
     The upload is read with a hard cap, so a file far over the limit is refused
-    with an explanation rather than buffered whole first. ``tagline`` and
-    ``accent`` are the provider's own optional labels: a tagline becomes the row's
-    caption, and an accent is what the provider needs before the voice can be
-    localised into other accents later.
+    with an explanation rather than buffered whole first.
     """
     data = clip.file.read(voices.MAX_CLIP_BYTES + 1)
     return voices.import_voice(
@@ -144,41 +127,7 @@ def import_voice(
         clip=data,
         filename=clip.filename or "",
         content_type=clip.content_type or "",
-        tagline=tagline,
-        accent=accent,
     )
-
-
-@router.get(
-    "/accents",
-    response_model=list[AccentOut],
-    summary="List the accents a voice can be listed with",
-)
-def list_accents(
-    language: str | None = Query(
-        default=None,
-        max_length=16,
-        description="ISO 639-1 code (``te``) or a BCP-47 tag (``te-IN``).",
-    ),
-    locale: str | None = Query(
-        default=None,
-        max_length=16,
-        description="Exact locale, such as ``ta-IN``.",
-    ),
-    localizable: bool | None = Query(
-        default=None,
-        description=(
-            "True keeps only the accents the provider can re-record a voice into."
-        ),
-    ),
-) -> list[AccentOut]:
-    """The provider's accent catalogue, cached for a day.
-
-    A voice's own accents travel on the voice itself; this lists the vocabulary
-    they are drawn from, most usefully to ask what a language offers before a
-    voice is chosen rather than after.
-    """
-    return voices.accents(language=language, locale=locale, localizable=localizable)
 
 
 @router.get(

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { apiBaseUrl } from "@/lib/api/base-url";
+import { isExternalBackendConfigured, mockPreviewVoice } from "@/lib/api/mock-backend";
 
 /**
  * One voice preview, proxied to the FastAPI service.
@@ -31,9 +32,15 @@ export async function GET(request: Request, context: { params: Promise<{ voice: 
   // The sample can be spoken in any language the voice is offered in, so the
   // caller may name one. It is a query parameter, not caller text: the sentence
   // is still read from the backend's own catalogue.
-  const requested = new URL(request.url).searchParams.get("language");
+  const url = new URL(request.url);
+  const requested = url.searchParams.get("language");
+  const scene = url.searchParams.get("scene") === "hero" ? "hero" : null;
   const language = requested && LANGUAGE.test(requested) ? requested : null;
   const query = language ? `?language=${encodeURIComponent(language)}` : "";
+
+  if (!isExternalBackendConfigured()) {
+    return NextResponse.json(await mockPreviewVoice(voice, language, scene));
+  }
 
   try {
     const response = await fetch(`${API_BASE}/api/v1/voices/${voice}/preview${query}`, {

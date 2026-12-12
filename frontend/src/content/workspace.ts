@@ -434,17 +434,6 @@ export const OUTCOME_OPTIONS = [
   "Human transfer",
 ];
 
-export const AGENT_ACTIONS = [
-  "Capture lead information",
-  "Schedule appointment",
-  "Create follow-up",
-  "Send notification",
-  "Transfer to human",
-  "Trigger webhook",
-  "Update CRM",
-  "Send WhatsApp message",
-];
-
 export const LEAD_SOURCES = [
   "Instant leads",
   "Bulk campaigns",

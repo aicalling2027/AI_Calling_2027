@@ -334,6 +334,55 @@ export async function disableEmployeeCalling(id: string): Promise<Agent> {
   return toAgent(record);
 }
 
+/** One dry-run conversation turn: the scripted agent answers, no call is placed. */
+export type TestCallReply = {
+  reply: string;
+  language: string;
+  model: string;
+  provider: string;
+  latency_ms: number;
+  simulated: boolean;
+  /** What the microphone was heard saying, when the turn came in as audio. */
+  transcript: string | null;
+  /** The reply spoken aloud as a base64 WAV; null when it could not be spoken. */
+  audioBase64: string | null;
+  audioMime: string;
+};
+
+export type TestCallTurn = {
+  /** A recorded customer line, base64 WAV. Takes the place of `message`. */
+  audioBase64?: string;
+  message?: string;
+  /** Opens the call: the employee greets first, in English. */
+  greeting?: boolean;
+};
+
+type TestCallReplyWire = Omit<
+  TestCallReply,
+  "transcript" | "audioBase64" | "audioMime"
+> & {
+  transcript?: string | null;
+  audio_base64?: string | null;
+  audio_mime?: string;
+};
+
+export async function testEmployee(id: string, turn: TestCallTurn): Promise<TestCallReply> {
+  const wire = await apiFetch<TestCallReplyWire>(`/employees/${id}/test`, {
+    method: "POST",
+    body: {
+      message: turn.message,
+      audio_base64: turn.audioBase64,
+      greeting: turn.greeting ?? false,
+    },
+  });
+  return {
+    ...wire,
+    transcript: wire.transcript ?? null,
+    audioBase64: wire.audio_base64 ?? null,
+    audioMime: wire.audio_mime ?? "audio/wav",
+  };
+}
+
 export async function dedupeEmployees(): Promise<DedupeResult> {
   const result = await apiFetch<{
     scanned: number;
