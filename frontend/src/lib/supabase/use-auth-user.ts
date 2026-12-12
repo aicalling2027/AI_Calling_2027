@@ -30,14 +30,24 @@ export function useAuthUser(): AuthState {
 
     let active = true;
 
-    void supabase.auth.getUser().then(({ data }) => {
-      if (!active) return;
-      setState(
-        data.user
-          ? { status: "signed-in", user: data.user }
-          : { status: "signed-out" },
-      );
-    });
+    void supabase.auth
+      .getUser()
+      .then(({ data }) => {
+        if (!active) return;
+        setState(
+          data.user
+            ? { status: "signed-in", user: data.user }
+            : { status: "signed-out" },
+        );
+      })
+      .catch(() => {
+        // A refresh token the project no longer recognises rejects here. Show
+        // the visitor as signed out and drop the dead session, otherwise every
+        // render retries the same rejected refresh.
+        if (!active) return;
+        setState({ status: "signed-out" });
+        void supabase.auth.signOut({ scope: "local" }).catch(() => {});
+      });
 
     const { data } = supabase.auth.onAuthStateChange((_event, session) => {
       setState(

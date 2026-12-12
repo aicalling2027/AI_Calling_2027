@@ -48,6 +48,26 @@ export async function proxy(request: NextRequest) {
     ? { sameSite: "none" as const, secure: true, partitioned: true }
     : undefined;
 
+  /**
+   * Expire the stored session. A refresh token the project has already retired
+   * (rotated by another tab, revoked, or issued against an older key set) is
+   * rejected forever, so keeping the cookies makes every navigation repeat the
+   * same rejected refresh. The attributes must match how they were written,
+   * otherwise a `Partitioned` cookie survives a plain deletion.
+   */
+  function clearSessionCookies(target: NextResponse) {
+    for (const cookie of request.cookies.getAll()) {
+      if (!cookie.name.startsWith("sb-") || !cookie.name.includes("auth-token")) {
+        continue;
+      }
+      target.cookies.set(cookie.name, "", {
+        path: "/",
+        maxAge: 0,
+        ...iframeCookieOptions,
+      });
+    }
+  }
+
   const supabase = createServerClient(supabaseUrl, supabasePublishableKey, {
     cookieOptions: iframeCookieOptions,
     cookies: {
@@ -75,7 +95,15 @@ export async function proxy(request: NextRequest) {
   const { data: claims } = await supabase.auth.getClaims();
 
   if (needsSession && !claims) {
-    return redirectToLogin();
+    const redirect = redirectToLogin();
+    // The rejected refresh already deleted its cookies on `response`. A fresh
+    // redirect would drop those deletions, so they are carried over and the
+    // session is expired explicitly in case no refresh was attempted at all.
+    for (const cookie of response.cookies.getAll()) {
+      redirect.cookies.set(cookie);
+    }
+    clearSessionCookies(redirect);
+    return redirect;
   }
 
   response.headers.set("Cache-Control", "private, no-store");
