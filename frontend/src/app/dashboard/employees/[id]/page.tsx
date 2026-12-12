@@ -89,11 +89,13 @@ export default function EmployeeWorkspacePage() {
   const store = useWorkspace();
   const agent = store.agents.find((item) => item.id === params.id);
 
-  if (store.agentsStatus === "loading") {
+  if (store.agentsStatus === "loading" || store.agentsStatus === "waking") {
     return (
-      <div className="mx-auto flex w-full max-w-3xl items-center gap-2 rounded-xl border border-line bg-surface p-6 text-sm text-ink-soft">
-        <Loader2 className="size-4 animate-spin" />
-        Loading this employee…
+      <div className="mx-auto flex w-full max-w-3xl items-start gap-2 rounded-xl border border-line bg-surface p-6 text-sm text-ink-soft">
+        <Loader2 className="mt-0.5 size-4 shrink-0 animate-spin" />
+        {store.agentsStatus === "waking"
+          ? "Starting the calling service - this employee loads as soon as it answers."
+          : "Loading this employee…"}
       </div>
     );
   }

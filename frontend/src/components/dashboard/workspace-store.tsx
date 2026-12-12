@@ -39,7 +39,7 @@ import {
   seedWebhooks,
 } from "@/content/workspace";
 
-type AgentsStatus = "loading" | "ready" | "error";
+type AgentsStatus = "loading" | "waking" | "ready" | "error";
 
 /** What a write tells its caller: the server kept it, or why it did not. */
 export type SaveOutcome = { ok: true } | { ok: false; error: string };
@@ -194,11 +194,54 @@ function mergeLocal(current: Agent | undefined, next: Agent): Agent {
   };
 }
 
-type AgentPayload = { agent?: Agent; items?: Agent[]; error?: { message?: string } };
+type AgentPayload = {
+  agent?: Agent;
+  items?: Agent[];
+  error?: { code?: string; message?: string };
+};
 
 /** The server's own wording when it gave one, so the screen is not guessing. */
 const reasonOf = (error: unknown, fallback: string) =>
   error instanceof Error && error.message ? error.message : fallback;
+
+/**
+ * A read the server could not complete, keeping its machine-readable code.
+ *
+ * The wording alone cannot tell "the backend is still booting" apart from a
+ * real refusal, and only the first one deserves to be waited out.
+ */
+class ReadFailure extends Error {
+  constructor(
+    message: string,
+    readonly code: string,
+  ) {
+    super(message);
+    this.name = "ReadFailure";
+  }
+}
+
+/** A sleeping backend answers nothing at all; every other failure is an answer. */
+const isUnreachable = (error: unknown) =>
+  (error instanceof ReadFailure && error.code === "backend_unreachable") ||
+  // `fetch` itself threw: the network dropped the request instead of the
+  // server refusing it, which is the same situation from the visitor's side.
+  error instanceof TypeError;
+
+/**
+ * How long a first read waits for a backend that has spun down.
+ *
+ * The deployed API runs on a free instance that stops after a quiet spell and
+ * boots again on the next request - far longer than one read's own retry. Two
+ * waits turn "the list could not be read" into "it started slowly", which is
+ * what the first visit of the day should cost.
+ */
+const WAKE_RETRIES = 2;
+const WAKE_DELAY_MS = 12_000;
+
+const wait = (ms: number) =>
+  new Promise<void>((resolve) => {
+    window.setTimeout(resolve, ms);
+  });
 
 async function readAgent(response: Response, fallback: string): Promise<Agent> {
   const body = (await response.json().catch(() => null)) as AgentPayload | null;
@@ -209,8 +252,29 @@ async function readAgent(response: Response, fallback: string): Promise<Agent> {
 async function fetchAgents(): Promise<Agent[]> {
   const response = await fetch("/api/employees", { cache: "no-store" });
   const body = (await response.json().catch(() => null)) as AgentPayload | null;
-  if (!response.ok) throw new Error(body?.error?.message ?? "Could not load employees.");
+  if (!response.ok) {
+    throw new ReadFailure(
+      body?.error?.message ?? "Could not load employees.",
+      body?.error?.code ?? "employees_unavailable",
+    );
+  }
   return body?.items ?? [];
+}
+
+/** Read the employees, waiting out a backend that is still booting. */
+async function fetchAgentsWhileWaking(onWaking: () => void): Promise<Agent[]> {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await fetchAgents();
+    } catch (error) {
+      if (!isUnreachable(error) || attempt >= WAKE_RETRIES) throw error;
+      console.warn(
+        `[workspace] the employee read produced no answer; waiting for the backend (${attempt + 1}/${WAKE_RETRIES})`,
+      );
+      onWaking();
+      await wait(WAKE_DELAY_MS);
+    }
+  }
 }
 
 type LeadPayload = { items?: Lead[]; lead?: Lead; error?: { message?: string } };
@@ -305,7 +369,13 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   // screens call afterwards (after a duplicate pass, or a refused save).
   React.useEffect(() => {
     let cancelled = false;
-    fetchAgents()
+    const waking = () => {
+      setState((prev) =>
+        prev.agentsStatus === "waking" ? prev : { ...prev, agentsStatus: "waking" },
+      );
+    };
+
+    fetchAgentsWhileWaking(waking)
       .then((items) => {
         if (!cancelled) applyAgents(items);
       })
@@ -374,7 +444,13 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
 
   const refreshAgents = React.useCallback(async () => {
     try {
-      applyAgents(await fetchAgents());
+      // A retry pressed while the backend is still booting waits for it too,
+      // rather than firing one more request straight into the void.
+      applyAgents(
+        await fetchAgentsWhileWaking(() => {
+          setState((prev) => ({ ...prev, agentsStatus: "waking" }));
+        }),
+      );
     } catch (error) {
       console.error("[workspace] load employees", error);
       setState((prev) => ({

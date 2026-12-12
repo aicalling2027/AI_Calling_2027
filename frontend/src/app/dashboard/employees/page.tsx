@@ -199,7 +199,7 @@ export default function EmployeesPage() {
           <button
             type="button"
             onClick={importFromAccount}
-            disabled={importing || agentsStatus === "loading"}
+            disabled={importing || agentsStatus === "loading" || agentsStatus === "waking"}
             className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line px-3 text-xs font-medium text-ink-soft transition-colors hover:bg-mist disabled:opacity-60"
           >
             {importing ? <Loader2 className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />}
@@ -248,10 +248,20 @@ export default function EmployeesPage() {
         </p>
       ) : null}
 
-      {agentsStatus === "loading" ? (
-        <div className="flex items-center gap-2 rounded-xl border border-line bg-surface p-6 text-sm text-ink-soft">
-          <Loader2 className="size-4 animate-spin" />
-          Loading your employees from the database…
+      {agentsStatus === "loading" || agentsStatus === "waking" ? (
+        <div className="flex items-start gap-2 rounded-xl border border-line bg-surface p-6 text-sm text-ink-soft">
+          <Loader2 className="mt-0.5 size-4 shrink-0 animate-spin" />
+          <div>
+            {agentsStatus === "waking"
+              ? "Starting the calling service."
+              : "Loading your employees from the database…"}
+            {agentsStatus === "waking" ? (
+              <p className="mt-1 text-xs leading-relaxed">
+                It stops when nobody is using it, so the first visit can take a
+                minute or two. This page keeps trying on its own.
+              </p>
+            ) : null}
+          </div>
         </div>
       ) : agentsStatus === "error" && agents.length === 0 ? (
         <EmptyState

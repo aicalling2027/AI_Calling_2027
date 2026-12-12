@@ -265,10 +265,12 @@ function InstantLeadsInner() {
                 </Link>
               </div>
 
-              {agentsStatus === "loading" ? (
+              {agentsStatus === "loading" || agentsStatus === "waking" ? (
                 <div className="mt-2 flex items-center gap-2 rounded-lg border border-line bg-mist-soft px-3 py-2.5 text-[11px] text-ink-soft">
                   <Loader2 className="size-3.5 animate-spin" />
-                  Loading your employees…
+                  {agentsStatus === "waking"
+                    ? "Starting the calling service - employees appear as soon as it answers."
+                    : "Loading your employees…"}
                 </div>
               ) : agents.length === 0 ? (
                 <div className="mt-2 rounded-lg border border-dashed border-line bg-mist-soft px-3 py-2.5 text-[11px] leading-relaxed text-ink-soft">
